@@ -5,40 +5,36 @@
   import LiveWave from "./LiveWave.svelte";
   import TakeEditor from "./TakeEditor.svelte";
   import { Service, app, apply, character, clock, errorText, notify, media } from "./app.svelte";
-  import { player, type Monitor } from "./player.svelte";
+  import { player } from "./player.svelte";
   import { Recorder } from "./recorder";
 
   let { selected }: { selected: string } = $props();
 
-  const TAIL = 1.2; // seconds recorded after the line ends
-
   const saved = (key: string, fallback: string) => localStorage.getItem(key) ?? fallback;
 
-  let free = $state(false); // record without a line, to test a voice
   let target = $state(""); // empty: automatic
-  let auto = $state(saved("auto", "1") === "1");
+  let auto = $state(saved("auto", "0") === "1");
   let vcEngine = $state(saved("vcEngine", "knnvc"));
   let deviceId = $state(saved("mic", ""));
-  let autoGain = $state(saved("autoGain", "0") === "1");
-  let guide = $state(saved("guide", "background") as Monitor | "silent");
-  let preroll = $state(Number(saved("preroll", "2")));
+  let autoGain = $state(saved("autoGain", "1") === "1");
   let devices = $state<MediaDeviceInfo[]>([]);
 
   let recording = $state(false);
   let starting = $state(false);
   let peaks = $state<number[]>([]);
   let elapsed = $state(0);
+  let speechSeconds = $state(0);
+  let maxPeakDb = $state(-120);
+  let metered = $state(false);
   let takeId = $state("");
   let source = $state<"original" | "raw" | "voice" | "final">("final");
   let original = $state("");
 
   const recorder = new Recorder();
-  let monitorBefore: Monitor = "original";
-  let stopTimer: ReturnType<typeof setInterval> | undefined;
   let startedAt = 0;
 
-  const line = $derived(free ? undefined : app.project!.lines.find((l) => l.id === selected));
-  const takes = $derived(app.project!.takes.filter((t) => (line ? t.lineId === line.id : !t.lineId)));
+  const line = $derived(app.project!.lines.find((l) => l.id === selected));
+  const takes = $derived(line ? app.project!.takes.filter((t) => t.lineId === line.id) : []);
   const take = $derived(
     takes.find((t) => t.id === takeId) ?? takes.find((t) => t.id === line?.takeId) ?? takes.at(-1),
   );
@@ -49,17 +45,17 @@
     const next = app.project!.lines.find((l) => l.id !== line.id && l.start >= line.end - 0.05);
     return next ? Math.max(0, until - next.start) : 0;
   });
-  const countdown = $derived(recording && line ? Math.ceil(line.start - player.time) : 0);
-
-  // Level over the last second or so, in dBFS.
+  // Live level in dBFS and immediate feedback while recording.
   const recentPeak = $derived(Math.max(0, ...peaks.slice(-8)));
-  const loudest = $derived(Math.max(0, ...peaks.slice(-90)));
   const decibels = $derived(recentPeak > 0 ? Math.max(-60, 20 * Math.log10(recentPeak)) : -60);
   const advice = $derived.by(() => {
-    if (!recording || elapsed < 1.5 || countdown > 0) return "";
-    if (loudest < 0.06) return "Sesiniz çok kısık, mikrofona yaklaşın.";
-    if (loudest > 0.97) return "Ses patlıyor, biraz uzaklaşın.";
-    return "";
+    if (!recording || !metered) return { text: "", level: "" as "" | "warn" | "hot" | "ok" };
+    if (recentPeak > 0.97) return { text: "Ses patlıyor, biraz uzaklaşın.", level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -52) return { text: "Ses gelmiyor — mikrofonu kontrol edin.", level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -30) return { text: "Ses çok kısık, mikrofona yaklaşın.", level: "warn" as const };
+    if (elapsed >= 0.4 && speechSeconds < 0.5) return { text: "Biraz daha konuşun (en az 0,5 sn).", level: "warn" as const };
+    if (speechSeconds >= 0.5) return { text: "Ses seviyesi iyi", level: "ok" as const };
+    return { text: "", level: "" as const };
   });
 
   const tabs = $derived(
@@ -81,8 +77,6 @@
     localStorage.setItem("vcEngine", vcEngine);
     localStorage.setItem("mic", deviceId);
     localStorage.setItem("autoGain", autoGain ? "1" : "0");
-    localStorage.setItem("guide", guide);
-    localStorage.setItem("preroll", String(preroll));
   });
 
   $effect(() => {
@@ -113,31 +107,27 @@
 
   export async function toggleRecord() {
     if (recording) return stop();
-    if (starting || app.busy || (!free && !line)) return;
+    if (starting || app.busy || !line) return;
     starting = true;
+    player.pause();
     player.stopClip();
-    player.unlock();
     try {
       peaks = [];
+      elapsed = 0;
+      speechSeconds = 0;
+      maxPeakDb = -120;
+      metered = false;
+      startedAt = performance.now();
       await recorder.start({ deviceId, autoGain }, (level) => {
-        peaks = [...peaks.slice(-139), level];
+        peaks = [...peaks.slice(-139), level.peak];
         elapsed = (performance.now() - startedAt) / 1000;
+        speechSeconds = level.speechSeconds;
+        maxPeakDb = level.maxPeakDb;
+        metered = level.metered;
       });
       startedAt = performance.now();
-      elapsed = 0;
       recording = true;
       listDevices();
-      if (line) {
-        monitorBefore = player.monitor;
-        // By default the artist hears the background only, so the old voice does not lead.
-        await player.setMonitor(guide === "silent" ? "background" : guide);
-        if (guide === "silent") player.mute(true);
-        const end = line.end + TAIL;
-        await player.playRange(Math.max(0, line.start - preroll), end);
-        stopTimer = setInterval(() => {
-          if (player.time >= end - 0.05 || (!player.playing && player.time > line!.start)) stop();
-        }, 100);
-      }
     } catch (error) {
       discard();
       notify(errorText(error), true);
@@ -146,29 +136,34 @@
     }
   }
 
-  function restorePicture() {
-    clearInterval(stopTimer);
-    if (!line) return;
-    player.pause();
-    player.mute(false);
-    player.setMonitor(monitorBefore);
-  }
-
   async function stop() {
     if (!recording) return;
     recording = false;
     const lineId = line?.id ?? "";
-    restorePicture();
-    const data = await recorder.stop();
+    const result = await recorder.stop();
+    if (result.duration < 0.5) {
+      notify("Kayıt çok kısa (en az 0,5 sn olmalı). Tekrar deneyin.", true);
+      return;
+    }
+    if (result.metered && (result.loudDb < -62 || result.maxPeakDb < -52)) {
+      notify("Kayıtta ses duyulmadı (seviye çok düşük). Doğru mikrofonun seçili olduğunu kontrol edin.", true);
+      return;
+    }
+    if (result.metered && result.speechSeconds < 0.25) {
+      notify("Kayıtta yeterli konuşma algılanmadı (çok kısa veya çok kısık). Tekrar deneyin.", true);
+      return;
+    }
+    if (result.metered && result.maxPeakDb < -30) {
+      notify("Ses seviyesi kısık, yükseltilerek işleniyor...");
+    }
     const project = await apply(auto ? "Kayıt dublaja hazırlanıyor" : "Kayıt kaydediliyor", () =>
-      Service.SaveRecording(app.project!.id, lineId, target, data, auto, vcEngine),
+      Service.SaveRecording(app.project!.id, lineId, target, result.data, auto, vcEngine),
     );
     if (project) added(project.takes.at(-1)!);
   }
 
   /** Throws away the recording in progress. */
   export function discard() {
-    if (recording) restorePicture();
     recording = false;
     recorder.release();
   }
@@ -187,24 +182,62 @@
     }
   }
 
-  function added(newest: { id: string; warning: string; converted: string }) {
+  async function added(newest: { id: string; warning: string; converted: string }) {
     takeId = newest.id;
     source = newest.converted ? "final" : "raw";
     if (newest.warning) notify(newest.warning, true);
-    player.refresh();
+    if (line) {
+      await player.ensureDub();
+    } else {
+      await player.refresh();
+    }
   }
 
   onDestroy(discard);
 
+  async function syncMixAfterChange() {
+    const anyDubbed = app.project?.lines.some((l) => l.takeId) ?? false;
+    if (anyDubbed) {
+      await player.ensureDub();
+    } else if (player.monitor === "dub") {
+      await player.setMonitor("original");
+    }
+  }
+
   async function use(id: string) {
-    await apply("Kayıt seçiliyor", () => Service.SelectTake(app.project!.id, line!.id, id));
-    player.refresh();
+    if (!line) return;
+    if (id) takeId = id;
+    const updated = await apply("Ses seçiliyor", () => Service.SelectTake(app.project!.id, line.id, id));
+    if (updated) await syncMixAfterChange();
   }
 
   async function remove(id: string) {
     player.stopClip();
-    await apply("Kayıt siliniyor", () => Service.DeleteTake(app.project!.id, id));
-    player.refresh();
+    const updated = await apply("Kayıt siliniyor", () => Service.DeleteTake(app.project!.id, id));
+    if (updated) await syncMixAfterChange();
+  }
+
+  /** Plays the selected line interval with whichever audio (original or take) is active for it. */
+  async function playCurrentLine() {
+    if (!line) return;
+    player.unlock();
+    const { start, end, takeId: activeTake } = line;
+    const anyDubbed = app.project?.lines.some((l) => l.takeId) ?? false;
+    if (activeTake || anyDubbed) {
+      if (player.monitor !== "dub" || !player.keepOriginal) await player.ensureDub();
+    } else if (player.monitor !== "original") {
+      await player.setMonitor("original");
+    }
+    await player.playRange(start, end).catch((e) => notify(errorText(e), true));
+  }
+
+  /** Plays the selected line with its original voice for easy A/B comparison. */
+  async function watchOriginal() {
+    if (!line) return;
+    player.unlock();
+    const { start, end } = line;
+    await player.setMonitor("original");
+    await player.playRange(Math.max(0, start - 0.5), end + 0.5).catch((e) => notify(errorText(e), true));
   }
 
   /** Puts the shown take on the line and plays that moment of the film with it. */
@@ -213,17 +246,12 @@
     player.unlock();
     const { start, end } = line;
     if (line.takeId !== take.id) await use(take.id);
-    await player.setMonitor("dub");
+    else if (player.monitor !== "dub" || !player.keepOriginal) await player.ensureDub();
     await player.playRange(Math.max(0, start - 0.6), end + 0.8).catch((e) => notify(errorText(e), true));
   }
 </script>
 
 <aside>
-  <div class="tabs" role="tablist">
-    <button role="tab" aria-selected={!free} class:on={!free} disabled={recording} onclick={() => (free = false)}>Replik dublajı</button>
-    <button role="tab" aria-selected={free} class:on={free} disabled={recording} onclick={() => (free = true)}>Ses testi</button>
-  </div>
-
   {#if line}
     <blockquote style:--who={character(line.characterId)?.color}>
       <div class="row">
@@ -231,9 +259,81 @@
         <span class="dim num">{clock(line.start)}, {(line.end - line.start).toFixed(1)} sn</span>
       </div>
       <p>{line.text}</p>
+      <div class="row line-actions">
+        <button class="grow primary" disabled={recording} onclick={playCurrentLine}>
+          <Icon name="play-fill" size={13} />Kesiti oynat
+        </button>
+        <button class="grow" disabled={recording} onclick={addFile}>
+          <Icon name="upload-simple" />Ses yükle
+        </button>
+      </div>
     </blockquote>
-  {:else if free}
-    <p class="dim">Serbest bir kayıt alın; sesinizin hangi karaktere ne kadar benzediği ölçülür.</p>
+
+    <section class="choices">
+      <div class="row">
+        <h2 class="grow">Bu aralıkta çalacak ses</h2>
+        <span class="dim small">{line.takeId ? "Değiştirilmiş" : "Orijinal"}</span>
+      </div>
+      <div class="take" class:on={!line.takeId}>
+        <input
+          type="radio"
+          name="line-audio"
+          checked={!line.takeId}
+          disabled={recording}
+          onchange={() => use("")}
+          aria-label="Orijinal ses"
+        />
+        {#if original}
+          {@const origUrl = media(original)}
+          <button
+            class="quiet icon"
+            onclick={() => player.toggleClip(origUrl, line.start)}
+            aria-label="Orijinal sesi dinle"
+          >
+            <Icon name={player.clipUrl === origUrl && player.clipPlaying ? "pause-fill" : "play-fill"} size={12} />
+          </button>
+        {/if}
+        <button class="quiet grow name" disabled={recording} onclick={() => use("")}>
+          <span class="ellipsis">Orijinal ses</span>
+          <span class="dim ellipsis">{(line.end - line.start).toFixed(1)} sn</span>
+        </button>
+      </div>
+      {#each takes as t, i (t.id)}
+        {@const url = media(t.rendered, t.revision)}
+        <div class="take" class:on={line.takeId === t.id}>
+          <input
+            type="radio"
+            name="line-audio"
+            checked={line.takeId === t.id}
+            disabled={recording}
+            onchange={() => use(t.id)}
+            aria-label={`Eklediğim ses ${i + 1}`}
+          />
+          <button
+            class="quiet icon"
+            onclick={() => player.toggleClip(url, line.start + t.edits.offset)}
+            aria-label={`Eklediğim ses ${i + 1} dinle`}
+          >
+            <Icon name={player.clipUrl === url && player.clipPlaying ? "pause-fill" : "play-fill"} size={12} />
+          </button>
+          <button class="quiet grow name" disabled={recording} onclick={() => use(t.id)}>
+            <span class="ellipsis">Eklediğim ses {i + 1}</span>
+            <span class="dim ellipsis">{t.duration.toFixed(1)} sn{t.converted ? `, ${character(t.targetId)?.name ?? ""}` : ""}</span>
+          </button>
+          <button class="quiet icon" disabled={recording} onclick={() => remove(t.id)} aria-label="Sesi sil">
+            <Icon name="trash" />
+          </button>
+        </div>
+      {/each}
+      {#if spill > 0.15}
+        <p class="advice row">
+          <Icon name="warning-circle" />Bu ses sonraki replikle {spill.toFixed(1)} sn çakışıyor.
+        </p>
+      {/if}
+      {#if take?.warning}
+        <p class="advice row"><Icon name="warning-circle" />{take.warning}</p>
+      {/if}
+    </section>
   {:else}
     <p class="dim">Dublajlamak için bir replik seçin.</p>
   {/if}
@@ -241,9 +341,7 @@
   <div class="deck" class:live={recording}>
     <div class="screen">
       <LiveWave {peaks} />
-      {#if countdown > 0}
-        <span class="count num">{countdown}</span>
-      {:else if !recording}
+      {#if !recording}
         <span class="idle dim">
           {starting ? "Mikrofon açılıyor" : "Kayda başlayınca sesiniz burada görünür"}
         </span>
@@ -254,31 +352,39 @@
       <div style:width="{recording ? ((decibels + 60) / 60) * 100 : 0}%" class:hot={decibels > -3} class:low={decibels < -30}></div>
     </div>
     <p class="status num">
-      {#if advice}
-        <span class="advice">{advice}</span>
-      {:else if recording}
-        {countdown > 0 ? "Hazırlanın" : "Kayıtta"}, {elapsed.toFixed(1)} sn
+      {#if recording}
+        <span>Kayıtta, {elapsed.toFixed(1)} sn</span>
+        {#if metered}
+          <span class="dim"> · {Math.round(decibels)} dB</span>
+        {/if}
+        {#if advice.text}
+          <span class="advice" class:hot={advice.level === "hot"} class:ok={advice.level === "ok"}> · {advice.text}</span>
+        {/if}
       {:else}
-        <span class="dim row center"><Icon name="headphones" />Kulaklık takın. R kaydeder, Esc iptal eder.</span>
+        <span class="dim row center"><Icon name="microphone-fill" />R kaydı başlatır/bitirir, Esc iptal eder.</span>
       {/if}
     </p>
+
+    <div class="tabs mode" role="tablist" aria-label="Yerleştirme biçimi">
+      <button role="tab" aria-selected={!auto} class:on={!auto} disabled={recording} onclick={() => (auto = false)}>
+        Doğrudan yerleştir
+      </button>
+      <button role="tab" aria-selected={auto} class:on={auto} disabled={recording} onclick={() => (auto = true)}>
+        Karakter sesine çevir
+      </button>
+    </div>
 
     <div class="controls">
       {#if recording}
         <button onclick={discard}><Icon name="x" />İptal</button>
-      {:else}
-        <button disabled={!free && !line} onclick={addFile}><Icon name="upload-simple" />Dosyadan</button>
       {/if}
       <button
         class="mic"
-        disabled={(!free && !line) || starting}
+        disabled={!line || starting}
         onclick={toggleRecord}
         aria-label={recording ? "Kaydı bitir" : "Kayda başla"}
       >
         <Icon name={recording ? "stop-fill" : "microphone-fill"} size={28} />
-      </button>
-      <button disabled={!line || recording} onclick={() => line && player.playRange(line.start, line.end)}>
-        <Icon name="film-strip" />Sahneyi izle
       </button>
     </div>
   </div>
@@ -296,63 +402,11 @@
         <AudioPlayer url={shown.url} at={shownAt} color={shown.id === "original" ? character(line!.characterId)?.color : undefined} />
       {/key}
       {#if take && line}
-        <button onclick={watch}><Icon name="film-strip" />Bu kayıtla sahneyi izle</button>
-      {/if}
-    </section>
-  {/if}
-
-  {#if takes.length}
-    <section>
-      <h2>Kayıtlar</h2>
-      {#each takes as t, i (t.id)}
-        {@const url = media(t.rendered, t.revision)}
-        <div class="take" class:on={t.id === take?.id}>
-          <button class="quiet icon" onclick={() => player.toggleClip(url, line ? line.start + t.edits.offset : null)} aria-label="Dinle">
-            <Icon name={player.clipUrl === url && player.clipPlaying ? "pause-fill" : "play-fill"} size={12} />
-          </button>
-          <button class="quiet grow name" onclick={() => (takeId = t.id)}>
-            <span class="ellipsis">Kayıt {i + 1}</span>
-            <span class="dim ellipsis">{t.duration.toFixed(1)} sn{t.converted ? `, ${character(t.targetId)?.name ?? ""}` : ""}</span>
-          </button>
-          {#if line}
-            {#if line.takeId === t.id}
-              <button class="quiet" onclick={() => use("")} title="Orijinal sese dön"><Icon name="check" />Dublajda</button>
-            {:else}
-              <button onclick={() => use(t.id)}>Kullan</button>
-            {/if}
-          {/if}
-          <button class="quiet icon" onclick={() => remove(t.id)} aria-label="Kaydı sil"><Icon name="trash" /></button>
+        <div class="row">
+          <button class="grow" onclick={watchOriginal}><Icon name="film-strip" />Orijinal sahne</button>
+          <button class="grow primary" onclick={watch}><Icon name="user-sound" />Değişmiş sahne</button>
         </div>
-      {/each}
-      {#if spill > 0.15}
-        <p class="advice row">
-          <Icon name="warning-circle" />Bu kayıt sonraki replikle {spill.toFixed(1)} sn çakışıyor. Kırpın, hızlandırın ya
-          da yeniden kaydedin.
-        </p>
       {/if}
-      {#if take?.warning}
-        <p class="advice row"><Icon name="warning-circle" />{take.warning}</p>
-      {/if}
-    </section>
-  {/if}
-
-  {#if take?.matches.length}
-    <section>
-      <h2>Sesiniz kime benziyor</h2>
-      {#if take.matches[0].score < 0.3}
-        <p class="dim">Hiçbir karaktere belirgin bir benzerlik yok.</p>
-      {/if}
-      {#each take.matches as m, i (m.characterId)}
-        {@const c = character(m.characterId)}
-        {#if c}
-          {@const best = i === 0 && m.score >= 0.3}
-          <div class="match" style:--who={c.color}>
-            <span class="ellipsis" class:best>{c.name}{best ? " (en benzer)" : ""}</span>
-            <span class="num">%{Math.round(m.score * 100)}</span>
-            <div class="bar"><div style:width="{m.score * 100}%"></div></div>
-          </div>
-        {/if}
-      {/each}
     </section>
   {/if}
 
@@ -361,7 +415,7 @@
     <div class="settings">
       <label for="target">Hedef ses</label>
       <select id="target" bind:value={target}>
-        <option value="">{free ? "En benzer karakter" : "Repliğin karakteri"}</option>
+        <option value="">Repliğin karakteri</option>
         {#each voices as c (c.id)}
           <option value={c.id}>{c.name}</option>
         {/each}
@@ -373,7 +427,6 @@
         <option value="freevc">FreeVC</option>
       </select>
     </div>
-    <label class="row"><input type="checkbox" bind:checked={auto} />Kayıttan sonra otomatik dönüştür ve yerleştir</label>
   </details>
 
   <details>
@@ -384,18 +437,6 @@
         <option value="">Sistem varsayılanı</option>
         {#each devices as d (d.deviceId)}
           <option value={d.deviceId}>{d.label}</option>
-        {/each}
-      </select>
-      <label for="guide">Kayıtta duy</label>
-      <select id="guide" bind:value={guide}>
-        <option value="background">Fon sesi</option>
-        <option value="original">Orijinal ses</option>
-        <option value="silent">Hiçbir şey</option>
-      </select>
-      <label for="preroll">Geri sayım</label>
-      <select id="preroll" bind:value={preroll}>
-        {#each [1, 2, 3, 5] as n}
-          <option value={n}>{n} saniye</option>
         {/each}
       </select>
     </div>
@@ -423,18 +464,21 @@
   }
   aside > :global(*) { flex-shrink: 0; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--booth); }
+  .tabs.mode { background: var(--panel); }
   .tabs.four { grid-template-columns: repeat(4, auto); }
   .tabs button { border: 0; background: transparent; color: var(--dim); height: 28px; padding: 0 6px; }
   .tabs button.on { background: var(--raised); color: var(--ink); }
   blockquote { margin: 0; padding-left: 12px; border-left: 4px solid var(--who); }
   blockquote strong { color: var(--who); }
   blockquote p { font-size: 18px; line-height: 1.4; user-select: text; }
+  .line-actions { margin-top: 8px; gap: 6px; }
+  .choices .small { font-size: 11px; }
+  .take input[type="radio"] { accent-color: var(--lamp); margin: 0 2px 0 8px; flex: none; }
 
   .deck { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--booth); }
   .deck.live { border-color: var(--rec); }
   .screen { position: relative; }
-  .count, .idle { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
-  .count { font: 700 56px/1 var(--narrow); }
+  .idle { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
   .meter { height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); }
   .meter div { height: 100%; background: #4fd69c; }
   .meter div.low { background: var(--lamp); }
@@ -442,18 +486,16 @@
   .status { text-align: center; min-height: 19px; }
   .center { justify-content: center; }
   .advice { color: var(--lamp); }
-  .controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-  .mic { width: 68px; height: 68px; padding: 0; border-radius: 50%; border: 0; background: var(--rec); color: #fff; }
+  .advice.hot { color: var(--rec); }
+  .advice.ok { color: #4fd69c; }
+  .controls { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 2px 0; }
+  .mic { width: 64px; height: 64px; padding: 0; border-radius: 50%; border: 0; background: var(--rec); color: #fff; flex: none; }
 
   section { display: flex; flex-direction: column; gap: 8px; }
-  .take { display: flex; align-items: center; gap: 2px; border-radius: 9px; border: 1px solid transparent; }
-  .take.on { border-color: var(--edge); background: var(--booth); }
+  .take { display: flex; align-items: center; gap: 2px; border-radius: 9px; border: 1px solid transparent; padding-right: 4px; }
+  .take.on { border-color: var(--lamp); background: var(--booth); }
   .name { flex-direction: column; align-items: flex-start; gap: 0; height: 40px; padding: 0 4px; line-height: 1.3; color: var(--ink) !important; }
   .name span { max-width: 100%; }
-  .match { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
-  .best { font-weight: 700; }
-  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--booth); overflow: hidden; }
-  .bar div { height: 100%; background: var(--who); }
 
   details { border-top: 1px solid var(--edge); padding-top: 10px; }
   summary { display: flex; align-items: center; gap: 8px; font-weight: 600; list-style: none; cursor: pointer; }

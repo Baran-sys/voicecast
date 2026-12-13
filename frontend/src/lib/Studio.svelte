@@ -1,4 +1,4 @@
-<script lang="ts">
+bu <script lang="ts">
   import { onMount, untrack } from "svelte";
   import type { Line } from "../../bindings/voicecast/internal/studio";
   import Booth from "./Booth.svelte";
@@ -20,6 +20,9 @@
 
   onMount(() => {
     player.attach(screen);
+    if (app.project?.lines.some((l) => l.takeId)) {
+      player.ensureDub();
+    }
     return () => player.detach();
   });
 
@@ -138,7 +141,7 @@
 </div>
 
 <style>
-  .studio { display: grid; grid-template-columns: 220px minmax(0, 1fr) 408px; min-height: 0; flex: 1; }
+  .studio { display: grid; grid-template-columns: 252px minmax(0, 1fr) 400px; min-height: 0; flex: 1; }
   main { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px; }
   .screen { position: relative; flex: none; height: 38%; min-height: 160px; border-radius: 10px; overflow: hidden; background: #000; }
   .screen.audio { height: 120px; min-height: 120px; background: var(--panel); }
