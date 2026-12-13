@@ -7,13 +7,14 @@ Dublaj sanatçıları için masaüstü stüdyosu. Go, [Wails 3](https://v3.wails
 - Dosyayı içeri aldığınızda hangi aralığın analiz edileceğini sorar: videoyu (ses dosyasında dalga formunu) oynatıp başlangıcı ve bitişi işaretlersiniz, çubuktan sürükleyebilir ya da zamanları elle yazabilirsiniz. Yalnız seçilen aralık ayrıştırılır, yazıya dökülür ve düzenlenir. Tüm dosya için "Tüm dosyayı analiz et" düğmesi vardır; analiz ayarları ekranındaki "Aralığı değiştir" ile başka bir aralık seçilir.
 - Videodan veya ses dosyasından arka plan sesini ayırır.
 - Karakterleri otomatik bulur, her birinin ses örneğini ve transkriptini çıkarır.
-- Her karaktere ayrı bir ses kanalı çıkarır. Aynı anda konuşulan yerleri (iki replik aynı aralıkta, farklı karakterler) MossFormer2 ile bölüp kanallara dağıtır; bir repliği dublajlamak ötekinin sesini silmez. Sesler yanlış karakterlere giderse repliğin altındaki "Sesleri değiştir" ile düzeltilir. Bir ayırma hattı seçiliyse (örn. `pyannote/speaker-diarization-community-1`, Hugging Face'te koşulları kabul edip `.venv/bin/hf download pyannote/speaker-diarization-community-1` ile indirilir) konuşmacılar sesten bulunur, kelimeler konuşmacılara atanır ve çakışmalar kendiliğinden ayrılıp ayrı yazıya dökülür; hat seçili değilse çakışmalar `pyannote/speaker-diarization-community-1`'in segmentasyon ağıyla bulunur (indirilmemişse tüm konuşma taranır, çok daha yavaştır), yalnızca bulunan yerler ayrılıp ayrı yazıya dökülür ve ikinci repliği elle de ekleyebilirsiniz. Eski veya gürültülü kayıtlarda ayırma kusurlu olabilir, sesler birbirine sızabilir. Model ilk kullanımda indirilir (670 MB).
+- Her karaktere ayrı bir ses kanalı çıkarır. Aynı anda konuşulan yerleri (iki replik aynı aralıkta, farklı karakterler) MossFormer2 veya SpeechBrain SepFormer ile bölüp kanallara dağıtır; bir repliği dublajlamak ötekinin sesini silmez. Sesler yanlış karakterlere giderse repliğin altındaki "Sesleri değiştir" ile düzeltilir. Bir ayırma hattı seçiliyse (örn. `pyannote/speaker-diarization-community-1`, Hugging Face'te koşulları kabul edip `.venv/bin/hf download pyannote/speaker-diarization-community-1` ile indirilir) konuşmacılar sesten bulunur, kelimeler konuşmacılara atanır ve çakışmalar kendiliğinden ayrılıp ayrı yazıya dökülür; hat seçili değilse çakışmalar `pyannote/speaker-diarization-community-1`'in segmentasyon ağıyla bulunur (indirilmemişse tüm konuşma taranır, çok daha yavaştır), yalnızca bulunan yerler ayrılıp ayrı yazıya dökülür ve ikinci repliği elle de ekleyebilirsiniz. Eski veya gürültülü kayıtlarda ayırma kusurlu olabilir, sesler birbirine sızabilir. Varsayılan MossFormer2 modeli ilk kullanımda indirilir (670 MB).
 - Hatalı yerleri elle düzeltmenizi sağlar: replik aralığı, karakteri ve metni değiştirilir, yeni replik eklenir veya silinir. Silinen repliğin kayıtları "Ses testi" bölümünde kalır.
 - Yanlış karaktere düşen replikleri başka bir karaktere taşıyabilirsiniz: karakter listesindeki her satırın sağındaki ok, o karakterin repliklerini listeleyen bir ekran açar. Repliklerin hepsini ya da tek tek işaretlediklerinizi seçtiğiniz karaktere geçirir; kayıtlar da birlikte gider, repliği kalmayan karakter listeden kalkar. Aynı ekran bir karakteri ikiye ayırmak için de kullanılır: ikinci kişinin repliklerini işaretleyip yeni karaktere taşırsınız.
 - Analizin atladığı ya da başka biriyle aynı karaktere koyduğu bir ses için karakter listesinin başlığındaki "+" ile boş bir karakter eklersiniz: adını yazıp replikleri ona verirsiniz. Repliği olmayan bu karakter, replik verilene kadar listede durur ve yanındaki çöp kutusuyla silinir.
-- Tek bir karakteri videoyla senkron dinletir.
-- Transkript, karakter ayırma ve aynı anda konuşanları ayırma modellerini, parametreleriyle birlikte Ayarlar ekranından değiştirmenizi sağlar.
-- Kaydınızın hangi karaktere ne kadar benzediğini ölçer.
+- Tek bir karakteri videoyla senkron dinletir (replik seslerini belleğe alıp Web Audio ile videoya eşler).
+- Alttaki dinleme panelinden orijinal repliği, kendi kaydınızı veya dönüştürülmüş sesi dinlerken videonun ilgili anını da sessiz olarak birlikte oynatır.
+- Transkript (`faster-whisper`, Hugging Face Transformers Whisper), ses izi (`WeSpeaker ResNet34`, `pyannote/embedding`, SpeechBrain ECAPA-TDNN/Xvector, ONNX), ayırma hattı (`pyannote`) ve aynı anda konuşanları ayırma (`MossFormer2`, `SpeechBrain SepFormer`) modellerini, dil, arama genişliği, VAD ve çalışma birimi (`Otomatik / Apple GPU (MPS) / NVIDIA GPU (CUDA) / CPU`) ayarlarıyla birlikte Ayarlar ekranından değiştirmenizi sağlar.
+- Kaydınızın hangi karaktere ne kadar benzediğini modele göre kalibre edilmiş benzerlik yüzdesiyle ölçer.
 - Kaydınızı seçtiğiniz karakterin sesine dönüştürür ve repliğin üstüne yerleştirir.
 - Canlı dalga formu ve seviye uyarısıyla kayıt alır ya da dosyadan ses ekler; orijinali, kaydınızı ve sonucu ayrı ayrı dinletir.
 - Kayıtları elle düzenlemenizi sağlar: kırpma, kaydırma, düzey, perde, hız, yankı, gürültü azaltma, kompresör.
@@ -29,13 +30,13 @@ Gerekenler: Go 1.26+, Node 20+, [Wails 3 CLI](https://v3.wails.io), [uv](https:/
 brew install ffmpeg uv
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r engine/requirements.txt
-uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2   # konuşma ayırma ağı
+uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
 
-# Konuşmacı tanıma modeli
-.venv/bin/hf download pyannote/embedding --local-dir models/pyannote-embedding
+# İsteğe bağlı: varsayılan ses izi modelini önceden indirmek (25 MB, açık model)
+.venv/bin/hf download pyannote/wespeaker-voxceleb-resnet34-LM
 ```
 
-`pyannote/embedding` erişim onayı ister: model sayfasında koşulları kabul edip `.venv/bin/hf auth login` ile giriş yapın.
+İsteğe bağlı olarak kullanabileceğiniz `pyannote/speaker-diarization-community-1` ayırma hattı ve eski `pyannote/embedding` modeli erişim onayı ister: model sayfasında koşulları kabul edip `.venv/bin/hf auth login` ile giriş yaptıktan sonra indirebilirsiniz.
 
 ## Çalıştırma
 
@@ -51,8 +52,9 @@ Paketlenen uygulama Python motorunu içine almaz. `engine/`, `models/` ve `.venv
 | İş | Araç |
 | --- | --- |
 | Arka plan ayrıştırma | [Demucs](https://github.com/adefossez/demucs) (htdemucs) |
-| Transkript ve konuşma algılama | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) |
-| Ses izi ve benzerlik | [pyannote.audio](https://github.com/pyannote/pyannote-audio), `pyannote/embedding` |
+| Transkript ve konuşma algılama | [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Transformers](https://github.com/huggingface/transformers) (Whisper) |
+| Ses izi ve benzerlik | [pyannote.audio](https://github.com/pyannote/pyannote-audio) (`WeSpeaker ResNet34`, `pyannote/embedding`), [SpeechBrain](https://github.com/speechbrain/speechbrain), [ONNX Runtime](https://onnxruntime.ai) |
+| Aynı anda konuşanları ayırma | [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio) (MossFormer2), [SpeechBrain](https://github.com/speechbrain/speechbrain) (SepFormer) |
 | Ses dönüştürme | [coqui-tts](https://github.com/idiap/coqui-ai-TTS): kNN-VC, OpenVoice v2, FreeVC |
 | Kesme, efekt, miks | ffmpeg |
 | İkonlar | [Phosphor](https://phosphoricons.com), [Iconify](https://iconify.design) üzerinden (`frontend/scripts/fetch-icons.sh`) |
@@ -63,7 +65,8 @@ Model dosyalarının kendi lisansları vardır; ticari kullanımdan önce kontro
 
 - İlk analiz ve ilk dönüştürme sırasında modeller indirilir.
 - Ayarlar ekranı yalnız diskteki modelleri listeler: `models/`, Hugging Face önbelleği ve eklediğiniz klasörler. Yeni model için `.venv/bin/hf download <ad>`.
-- Metin çıkarma için faster-whisper, karakter ayırma için pyannote ses izi ya da diarization modeli gerekir. Aynı anda konuşanları ayırmak için MossFormer2 iki konuşmacı modeli (`last_best_checkpoint.pt`) kullanılır.
+- Desteklenen model biçimleri: metin çıkarma için `faster-whisper` (CTranslate2) veya Hugging Face Transformers Whisper; ses izi için `pyannote`, SpeechBrain (ECAPA-TDNN/Xvector) veya ONNX konuşmacı modelleri; ayırma hattı için `pyannote` diarization; aynı anda konuşanları ayırma için `MossFormer2` (`last_best_checkpoint.pt`) veya `SpeechBrain SepFormer`.
+- Çalışma birimi varsayılan olarak `Otomatik (en hızlı)` seçilidir (`CUDA → MPS → CPU`); desteklenmiyorsa CPU kullanılır ve Ayarlar → Gelişmiş altından değiştirilebilir.
 - Ayarlar `~/Library/Application Support/voicecast/settings.json` dosyasında tutulur.
 - Çok kısa replikler yanlış karaktere gidebilir. Replik listesinden karakteri değiştirebilir veya iki karakteri birleştirebilirsiniz.
 - Proje klasörü, başka bir aralık seçebilmeniz için dosyanın tamamının sesini (`source.wav`) ve videosunu (`preview.mp4`) da tutar. Seçilen aralığın sesi ve videosu ayrıca yazılır, yani aralık seçilen projeler dosyanın bir kopyası kadar daha yer kaplar.
