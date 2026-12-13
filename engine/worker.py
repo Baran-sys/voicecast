@@ -135,11 +135,22 @@ def speech_regions(wave):
     return [(s["start"] / SR, s["end"] / SR) for s in spans]
 
 
+def _normalize_peak(wave, target=0.5):
+    """Peak-normalize audible clips so VAD and voiceprint matching do not depend on mic volume."""
+    if len(wave) == 0:
+        return wave
+    peak = float(wave.abs().max())
+    if peak > 1e-4:
+        return wave * (target / peak)
+    return wave
+
+
 def _speech_only(wave):
     """Strip non-speech pauses symmetrically for reference and query clips.
 
     Falls back to the raw clip when VAD over-trims a short valid utterance.
     """
+    wave = _normalize_peak(wave)
     spans = speech_regions(wave)
     if spans:
         speech = torch.cat([clip(wave, s, e) for s, e in spans])

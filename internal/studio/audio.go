@@ -154,7 +154,7 @@ func clamp(v, low, high float64) float64 { return math.Max(low, math.Min(high, v
 // recordingGain judges a new recording from its levels in dBFS. silent means
 // there is nothing usable in it; otherwise gain is how much to raise a quiet one.
 func recordingGain(speech bool, peak, loud float64) (gain float64, silent bool) {
-	if !speech || loud < -55 {
+	if !speech || loud < -60 {
 		return 0, true
 	}
 	if peak < -9 {
