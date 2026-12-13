@@ -21,10 +21,16 @@ class Player {
   private segments: { start: number; end: number }[] = [];
   private monitorSrc = ""; // what the companion track plays outside solo
 
-  // Solo sound: each of the character's lines decoded into memory and started
-  // by the Web Audio clock at the picture's time. Nothing has to seek or catch
-  // up; the picture is the only clock.
+  // Web Audio engine: used both for solo line buffers and for decoded
+  // "background" / "dub" companion mixes so playback never stalls on HTTP range
+  // seeks or CoreAudio playbackRate toggling.
   private audio: AudioContext | null = null;
+  private monitorGain: GainNode | null = null;
+  private monitorBuffer: AudioBuffer | null = null;
+  private monitorSource: AudioBufferSourceNode | null = null;
+  private monitorStartCtx = 0;
+  private monitorStartVideo = 0;
+  private monitorSeq = 0;
   private soloLines: { id: string; start: number; end: number }[] = [];
   private buffers = new Map<string, Promise<AudioBuffer | null>>();
   private ready = new Map<string, AudioBuffer>();
@@ -83,6 +89,7 @@ class Player {
     this.endSolo();
     this.stopAt = null;
     this.side.pause();
+    this.stopMonitorSound();
     this.following = true;
     video.muted = true;
     this.syncPicture(true);
@@ -114,7 +121,8 @@ class Player {
       if (this.following) return; // the clip is the clock
       this.clip.pause();
       this.playing = true;
-      if (!this.solo) this.syncSide(true);
+      this.audio?.resume();
+      if (!this.solo && !this.monitorBuffer) this.syncSide(true);
       clearInterval(this.timer);
       this.timer = setInterval(this.tick, 30);
     };
@@ -122,18 +130,27 @@ class Player {
       if (this.following) return;
       this.playing = false;
       this.side.pause();
+      this.stopMonitorSound();
       this.silence();
       clearInterval(this.timer);
       this.time = video.currentTime;
     };
-    // The solo sound starts only once frames really move, and stops whenever
-    // they do not.
-    video.onplaying = () => this.voice();
-    video.onwaiting = video.onseeking = () => this.silence();
+    // Companion and solo sounds start once frames really move, and stop whenever they do not.
+    video.onplaying = () => {
+      if (this.following) return;
+      if (this.solo) this.voice();
+      else this.startMonitorSound();
+    };
+    video.onwaiting = video.onseeking = () => {
+      if (this.following) return;
+      this.stopMonitorSound();
+      this.silence();
+    };
     video.onseeked = () => {
       if (this.following) return;
       this.time = video.currentTime;
       if (this.solo) this.voice();
+      else if (this.monitorBuffer) this.startMonitorSound();
       else this.syncSide(true);
     };
   }
@@ -141,6 +158,8 @@ class Player {
   detach() {
     this.video?.pause();
     this.side.pause();
+    this.stopMonitorSound();
+    this.monitorBuffer = null;
     this.clip.pause();
     clearInterval(this.timer);
     this.following = false;
@@ -305,9 +324,10 @@ class Player {
 
     this.clip.pause();
     this.side.pause();
+    this.stopMonitorSound();
     this.silence();
     // Created inside the click, so the browser lets it sound.
-    this.audio ??= new AudioContext();
+    this.audio = this.ensureAudio();
     this.audio.resume();
     // Lines may have been retimed since: decode afresh.
     this.buffers = new Map();
@@ -332,25 +352,75 @@ class Player {
     if (this.video) this.video.muted = this.monitor !== "original";
   }
 
+  private ensureAudio(): AudioContext {
+    if (!this.audio) {
+      this.audio = new AudioContext();
+      this.monitorGain = this.audio.createGain();
+      this.monitorGain.connect(this.audio.destination);
+    } else if (!this.monitorGain) {
+      this.monitorGain = this.audio.createGain();
+      this.monitorGain.connect(this.audio.destination);
+    }
+    return this.audio;
+  }
+
+  private startMonitorSound() {
+    this.stopMonitorSound();
+    const video = this.video;
+    if (!video || this.monitor === "original" || this.solo || this.following || video.paused || video.seeking) return;
+    if (!this.monitorBuffer) return;
+    const ctx = this.ensureAudio();
+    if (ctx.state === "suspended") ctx.resume();
+    const offset = Math.max(0, video.currentTime);
+    if (offset >= this.monitorBuffer.duration) return;
+    const source = ctx.createBufferSource();
+    source.buffer = this.monitorBuffer;
+    source.connect(this.monitorGain!);
+    source.onended = () => {
+      if (this.monitorSource === source) this.monitorSource = null;
+    };
+    this.monitorStartCtx = ctx.currentTime;
+    this.monitorStartVideo = offset;
+    source.start(0, offset);
+    this.monitorSource = source;
+  }
+
+  private stopMonitorSound() {
+    if (!this.monitorSource) return;
+    const src = this.monitorSource;
+    this.monitorSource = null;
+    src.onended = null;
+    try {
+      src.stop();
+    } catch {}
+  }
+
   private syncSide(force: boolean) {
     const video = this.video;
-    if (!video || this.monitor === "original" || this.solo) return;
+    if (!video || this.monitor === "original" || this.solo || this.following) return;
+    if (this.monitorBuffer) {
+      if (force) {
+        if (!video.paused && !video.seeking) this.startMonitorSound();
+        return;
+      }
+      if (!video.paused && !video.seeking && video.readyState >= 3) {
+        if (!this.monitorSource) {
+          this.startMonitorSound();
+        } else if (this.audio) {
+          const expected = this.monitorStartVideo + (this.audio.currentTime - this.monitorStartCtx);
+          if (Math.abs(video.currentTime - expected) > 0.15) this.startMonitorSound();
+        }
+      }
+      return;
+    }
+    // Fallback HTMLAudioElement path for very long (>15 min) files: never
+    // oscillate playbackRate, only re-seek on large drift.
     const side = this.side;
     if (force) {
-      side.playbackRate = 1;
       side.currentTime = video.currentTime;
     } else if (!video.seeking && !side.seeking && side.readyState >= 3) {
-      // Seeking a file takes longer than a tick, and the picture runs on in the
-      // meantime: correcting every small drift with a seek kept the sound
-      // seeking, and silent, for good. Small drifts are caught up with speed.
-      const drift = side.currentTime - video.currentTime;
-      if (Math.abs(drift) > 0.5) {
-        side.playbackRate = 1;
+      if (Math.abs(side.currentTime - video.currentTime) > 0.35) {
         side.currentTime = video.currentTime;
-      } else if (Math.abs(drift) > 0.04) {
-        side.playbackRate = drift > 0 ? 0.95 : 1.05;
-      } else {
-        side.playbackRate = 1;
       }
     }
     if (!video.paused && side.paused) side.play().catch(() => {});
@@ -371,20 +441,35 @@ class Player {
 
   async setMonitor(mode: Monitor) {
     if (!this.video || !app.project) return;
+    const seq = ++this.monitorSeq;
     this.endSolo();
     this.side.pause();
+    this.stopMonitorSound();
     try {
-      if (mode === "background") {
-        this.side.src = this.monitorSrc = media("background.wav");
-        this.side.load();
-        await this.waitSideReady();
-      } else if (mode === "dub") {
-        const file = await Service.Preview(app.project.id, this.keepOriginal);
-        this.side.src = this.monitorSrc = media(file, Date.now());
-        this.side.load();
-        await this.waitSideReady();
-      } else {
+      if (mode === "original") {
         this.monitorSrc = "";
+        this.monitorBuffer = null;
+      } else {
+        const url =
+          mode === "background"
+            ? media("background.wav")
+            : media(await Service.Preview(app.project.id, this.keepOriginal), Date.now());
+        if (seq !== this.monitorSeq) return;
+        this.monitorSrc = url;
+        if (app.project.duration <= 900) {
+          const ctx = this.ensureAudio();
+          const data = await fetch(url).then((r) => r.arrayBuffer());
+          if (seq !== this.monitorSeq) return;
+          this.monitorBuffer = await ctx.decodeAudioData(data);
+          if (seq !== this.monitorSeq) return;
+          this.side.removeAttribute("src");
+        } else {
+          this.monitorBuffer = null;
+          this.side.src = url;
+          this.side.load();
+          await this.waitSideReady();
+          if (seq !== this.monitorSeq) return;
+        }
       }
     } catch (error) {
       notify(errorText(error), true);
@@ -411,22 +496,33 @@ class Player {
    * starts video only from a user action; this lets it start later as well.
    */
   unlock() {
+    this.ensureAudio().resume().catch(() => {});
     if (this.video?.paused) {
       this.video.play().catch(() => {});
       this.video.pause();
     }
   }
 
+  private exitClipFollow() {
+    this.clip.pause();
+    if (this.following) this.unfollow();
+  }
+
   toggle() {
     if (!this.video) return;
     this.cancelJump();
-    this.clip.pause();
+    this.exitClipFollow();
     this.stopAt = null;
-    if (this.video.paused) this.video.play().catch((e) => notify(errorText(e), true));
-    else this.video.pause();
+    if (this.video.paused) {
+      this.ensureAudio().resume().catch(() => {});
+      this.video.play().catch((e) => notify(errorText(e), true));
+    } else {
+      this.video.pause();
+    }
   }
 
   seek(time: number) {
+    this.exitClipFollow();
     if (this.video) {
       this.video.currentTime = Math.max(0, time);
       this.time = this.video.currentTime;
@@ -436,7 +532,8 @@ class Player {
   async playRange(start: number, end: number | null) {
     if (!this.video) return;
     this.endSolo();
-    this.clip.pause();
+    this.exitClipFollow();
+    this.ensureAudio().resume().catch(() => {});
     this.seek(start);
     this.stopAt = end;
     await this.video.play();
@@ -487,6 +584,7 @@ class Player {
   /** Silences the picture and its companion track, for recording in silence. */
   mute(silent: boolean) {
     this.side.muted = silent;
+    if (this.monitorGain) this.monitorGain.gain.value = silent ? 0 : 1;
     if (this.video) this.video.muted = silent || this.monitor !== "original";
   }
 }
