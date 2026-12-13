@@ -49,6 +49,23 @@
     player.refresh();
   }
 
+  const isPlaying = (line: Line) =>
+    player.playing && player.time >= line.start - 0.05 && player.time < line.end + 0.05;
+
+  async function playLine(line: Line) {
+    if (isPlaying(line)) {
+      player.pause();
+      return;
+    }
+    onselect(line.id);
+    player.unlock();
+    const anyDubbed = app.project?.lines.some((l) => l.takeId) ?? false;
+    if (anyDubbed && (player.monitor !== "dub" || !player.keepOriginal)) {
+      await player.ensureDub();
+    }
+    await player.playRange(line.start, line.end).catch((e) => notify(errorText(e), true));
+  }
+
   async function replaceWithFile(lineId: string) {
     try {
       const path = await Service.PickAudio();
@@ -80,6 +97,15 @@
       {@render editor()}
     {:else}
     <div class="line" class:turn class:selected={line.id === selected} data-line={line.id}>
+      <button
+        class="quiet icon play-line"
+        class:active={isPlaying(line)}
+        onclick={() => playLine(line)}
+        title={isPlaying(line) ? "Duraklat" : "Bu aralığı dinle"}
+        aria-label={isPlaying(line) ? "Duraklat" : "Bu aralığı dinle"}
+      >
+        <Icon name={isPlaying(line) ? "pause-fill" : "play-fill"} size={11} />
+      </button>
       <span class="time num">{clock(line.start)}</span>
 
       <div class="grow">
@@ -93,9 +119,6 @@
 
         {#if line.id === selected}
           <div class="row tools">
-            <button class="quiet" onclick={() => player.playRange(line.start, line.end)}>
-              <Icon name="play-fill" size={11} />Dinle
-            </button>
             <button class="quiet" onclick={() => (draft = { ...line })}>
               <Icon name="pencil-simple" />Düzelt
             </button>
@@ -132,11 +155,13 @@
 
 <style>
   .script { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
-  .line { display: flex; gap: 14px; padding: 2px 10px; border-radius: 8px; }
+  .line { display: flex; gap: 8px; padding: 3px 10px 3px 6px; border-radius: 8px; align-items: flex-start; }
   .line.turn { margin-top: 10px; }
   .line.selected { background: var(--panel); }
-  .time { width: 52px; flex: none; padding-top: 3px; color: var(--dim); font-size: 12px; }
-  .line.turn .time { padding-top: 1px; }
+  .play-line { width: 24px; height: 24px; flex: none; border-radius: 50%; color: var(--dim); margin-top: 1px; }
+  .play-line:hover, .play-line.active { color: var(--lamp); background: var(--raised); }
+  .time { width: 48px; flex: none; padding-top: 4px; color: var(--dim); font-size: 12px; }
+  .line.turn .time { padding-top: 2px; }
   strong { display: block; font-size: 12px; }
   .text {
     display: block;
