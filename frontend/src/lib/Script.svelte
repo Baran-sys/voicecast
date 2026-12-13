@@ -3,7 +3,7 @@
   import type { Line } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import LineEditor from "./LineEditor.svelte";
-  import { Service, app, apply, character, clock } from "./app.svelte";
+  import { Service, app, apply, character, clock, errorText, notify } from "./app.svelte";
   import { player } from "./player.svelte";
 
   // draft: the line open in the editor; its id is empty while it is new.
@@ -48,6 +48,21 @@
     );
     player.refresh();
   }
+
+  async function replaceWithFile(lineId: string) {
+    try {
+      const path = await Service.PickAudio();
+      if (!path) return;
+      const project = await apply("Ses dosyası yerleştiriliyor", () =>
+        Service.AddTakeFromFile(app.project!.id, lineId, "", path, false, "knnvc"),
+      );
+      if (project) {
+        await player.ensureDub();
+      }
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
 </script>
 
 {#snippet editor()}
@@ -83,6 +98,9 @@
             </button>
             <button class="quiet" onclick={() => (draft = { ...line })}>
               <Icon name="pencil-simple" />Düzelt
+            </button>
+            <button class="quiet" onclick={() => replaceWithFile(line.id)} title="Sadece bu replik aralığını harici bir ses dosyasıyla değiştir">
+              <Icon name="upload-simple" />Dosyayla değiştir
             </button>
             {#if simultaneous(line)}
               <button

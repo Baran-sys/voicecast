@@ -827,7 +827,7 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 		if err := os.Rename(louder, filepath.Join(dir, t.Raw)); err != nil {
 			return nil, err
 		}
-		if gain > 12 {
+		if gain > 18 {
 			t.Warning = fmt.Sprintf("Kayıt çok kısıktı, %.0f dB yükseltildi. Daha temiz ses için mikrofona yaklaşın.", gain)
 		}
 	}
@@ -883,13 +883,74 @@ func (s *Service) PickAudio() (string, error) {
 		PromptForSingleSelection()
 }
 
-// AddTakeFromFile treats a file from disk like a recording.
+// AddTakeFromFile adds an external audio file onto a line (or as a free take).
+// Unlike a raw microphone recording, external files are kept intact without
+// speech-VAD rejection or automatic edge trimming, and are only voice-converted
+// when auto is true.
 func (s *Service) AddTakeFromFile(id, lineID, targetID, path string, auto bool, vcEngine string) (*Project, error) {
-	data, err := os.ReadFile(path)
+	p, err := s.store.load(id)
 	if err != nil {
-		return nil, fmt.Errorf("dosya okunamadı: %w", err)
+		return nil, err
 	}
-	return s.SaveRecording(id, lineID, targetID, data, auto, vcEngine)
+	dir, err := s.store.dir(id)
+	if err != nil {
+		return nil, err
+	}
+	t := Take{ID: newID(), LineID: lineID, Matches: []Match{}, Edits: Edits{Speed: 1, Normalize: true}}
+	if err := os.MkdirAll(filepath.Join(dir, "takes"), 0o755); err != nil {
+		return nil, err
+	}
+	t.Raw = "takes/" + t.ID + ".wav"
+	s.report("Ses dosyası hazırlanıyor", 0.1)
+	if err := ffmpeg("-i", path, "-ac", "1", "-ar", strconv.Itoa(mixRate), filepath.Join(dir, t.Raw)); err != nil {
+		return nil, err
+	}
+	info, err := probe(filepath.Join(dir, t.Raw))
+	if err != nil {
+		return nil, err
+	}
+	if info.Duration < 0.05 {
+		os.Remove(filepath.Join(dir, t.Raw))
+		return nil, errors.New("seçilen ses dosyası boş veya çok kısa")
+	}
+	t.RawLength = info.Duration
+
+	if p.Analyzed {
+		s.report("Karakterlerle karşılaştırılıyor", 0.2)
+		var matched struct {
+			Matches []Match `json:"matches"`
+		}
+		if err := s.engine.request("match", map[string]any{"projectDir": dir, "audio": filepath.Join(dir, t.Raw)}, &matched, nil); err == nil {
+			t.Matches = matched.Matches
+		}
+	}
+
+	if targetID == "" {
+		if l := p.line(lineID); l != nil {
+			targetID = l.CharacterID
+		} else if len(t.Matches) > 0 {
+			targetID = t.Matches[0].CharacterID
+		}
+	}
+	t.TargetID = targetID
+
+	if auto && targetID != "" {
+		t.Edits.FitLine = lineID != ""
+		if err := s.convert(dir, p, &t, targetID, vcEngine); err != nil {
+			t.Warning = strings.TrimSpace(t.Warning + " Ses dönüştürülemedi: " + err.Error())
+		}
+	}
+	if err := renderTake(dir, &t, lineLength(p, lineID)); err != nil {
+		return nil, err
+	}
+
+	return s.store.update(id, func(p *Project) error {
+		p.Takes = append(p.Takes, t)
+		if l := p.line(lineID); l != nil {
+			l.TakeID = t.ID
+		}
+		return nil
+	})
 }
 
 // LineClip cuts the original voice of a line, so it can be heard on its own.

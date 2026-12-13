@@ -63,6 +63,11 @@ class Player {
     this.clip.onseeked = () => {
       if (this.following) this.syncPicture(true);
     };
+    this.side.onloadedmetadata = () => {
+      if (this.video && this.monitor !== "original" && !this.solo) {
+        this.syncSide(true);
+      }
+    };
   }
 
   private clipTick = () => {
@@ -351,6 +356,19 @@ class Player {
     if (!video.paused && side.paused) side.play().catch(() => {});
   }
 
+  private waitSideReady(): Promise<void> {
+    if (this.side.readyState >= 1) return Promise.resolve();
+    return new Promise((done) => {
+      const finish = () => {
+        clearTimeout(timer);
+        done();
+      };
+      const timer = setTimeout(finish, 2000);
+      this.side.addEventListener("loadedmetadata", finish, { once: true });
+      this.side.addEventListener("error", finish, { once: true });
+    });
+  }
+
   async setMonitor(mode: Monitor) {
     if (!this.video || !app.project) return;
     this.endSolo();
@@ -358,9 +376,13 @@ class Player {
     try {
       if (mode === "background") {
         this.side.src = this.monitorSrc = media("background.wav");
+        this.side.load();
+        await this.waitSideReady();
       } else if (mode === "dub") {
         const file = await Service.Preview(app.project.id, this.keepOriginal);
         this.side.src = this.monitorSrc = media(file, Date.now());
+        this.side.load();
+        await this.waitSideReady();
       } else {
         this.monitorSrc = "";
       }
@@ -373,9 +395,15 @@ class Player {
     this.syncSide(true);
   }
 
+  /** Switches to dub preview with original voices kept on untouched lines. */
+  async ensureDub() {
+    this.keepOriginal = true;
+    await this.setMonitor("dub");
+  }
+
   /** Rebuilds the dub preview after takes changed. */
-  refresh() {
-    if (this.monitor === "dub") this.setMonitor("dub");
+  async refresh() {
+    if (this.monitor === "dub") await this.setMonitor("dub");
   }
 
   /**

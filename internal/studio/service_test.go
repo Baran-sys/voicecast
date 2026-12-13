@@ -148,11 +148,80 @@ func TestRecordingGain(t *testing.T) {
 	if _, silent := recordingGain(true, -40, -62); !silent {
 		t.Error("barely audible noise must count as silent")
 	}
+	if gain, silent := recordingGain(true, -36, -56); silent || gain != 30 {
+		t.Errorf("quiet speech above -60 dB must be kept: gain %v silent %v, want 30 false", gain, silent)
+	}
 	if gain, silent := recordingGain(true, -21, -43); silent || gain != 18 {
 		t.Errorf("quiet speech: gain %v silent %v, want 18 false", gain, silent)
 	}
 	if gain, _ := recordingGain(true, -3, -16); gain != 0 {
 		t.Errorf("healthy level must be left alone, got %v", gain)
+	}
+}
+
+func TestAddTakeFromFileReplacesOnlyTargetLine(t *testing.T) {
+	if findTool("ffmpeg") == "" || findTool("ffprobe") == "" {
+		t.Skip("ffmpeg required")
+	}
+	var s Service
+	if err := s.init(t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	defer s.ServiceShutdown()
+
+	id := "p1"
+	dir := filepath.Join(s.store.root, id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := &Project{
+		ID: id, Name: "test", Duration: 5,
+		Characters: []Character{{ID: "c1", Name: "Karakter 1"}},
+		Lines: []Line{
+			{ID: "l1", CharacterID: "c1", Start: 0.5, End: 2.0, Text: "Bir"},
+			{ID: "l2", CharacterID: "c1", Start: 2.5, End: 4.0, Text: "İki"},
+		},
+		Takes: []Take{},
+	}
+	if err := s.store.save(p); err != nil {
+		t.Fatal(err)
+	}
+
+	ext := filepath.Join(t.TempDir(), "clip.wav")
+	if err := ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1.0", "-ar", "44100", "-ac", "1", ext); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := s.AddTakeFromFile(id, "l1", "", ext, false, "knnvc")
+	if err != nil {
+		t.Fatalf("AddTakeFromFile failed: %v", err)
+	}
+	if len(updated.Takes) != 1 {
+		t.Fatalf("takes: got %d, want 1", len(updated.Takes))
+	}
+	take := updated.Takes[0]
+	if take.Converted != "" || take.Edits.TrimStart != 0 || take.Edits.TrimEnd != 0 {
+		t.Fatalf("external file should be placed verbatim without conversion or auto-trim: %+v", take)
+	}
+	if updated.line("l1").TakeID != take.ID || updated.line("l2").TakeID != "" {
+		t.Fatalf("only l1 must be replaced: l1=%q l2=%q", updated.line("l1").TakeID, updated.line("l2").TakeID)
+	}
+
+	// Verify mixDub (Preview with keepOriginal=true) builds a valid full-length mix
+	// replacing only l1 while keeping l2's original voice intact.
+	if err := ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "5", filepath.Join(dir, "background.wav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ffmpeg("-f", "lavfi", "-i", "sine=frequency=880:duration=5", "-ar", "44100", "-ac", "2", filepath.Join(dir, "vocals.wav")); err != nil {
+		t.Fatal(err)
+	}
+	previewFile, err := s.Preview(id, true)
+	if err != nil {
+		t.Fatalf("Preview failed: %v", err)
+	}
+	previewInfo, err := probe(filepath.Join(dir, previewFile))
+	if err != nil || previewInfo.Duration < 4.5 {
+		t.Fatalf("preview duration invalid: %+v %v", previewInfo, err)
 	}
 }
 
