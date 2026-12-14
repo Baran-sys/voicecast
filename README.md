@@ -14,10 +14,10 @@ Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3]
 
 ## İndirme ve Kurulum
 
-### 1. Uygulamayı Kurma
+### 1. Uygulamayı İndir
 
-- **macOS:** **Releases** sayfasından `voicecast.dmg` dosyasını indirip açın ve `voicecast.app` uygulamasını **Uygulamalar (`Applications`)** klasörüne sürükleyin.
-- **Windows:** **Releases** sayfasından `voicecast.exe` dosyasını indirip çalıştırın.
+- **macOS:** [voicecast.dmg indir](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.dmg) — açıp `voicecast.app` uygulamasını **Uygulamalar (`Applications`)** klasörüne sürükleyin.
+- **Windows:** [voicecast.exe indir](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.exe) — indirip doğrudan çalıştırın.
 
 ### 2. Ses Motoru (Python) Kurulumu
 
