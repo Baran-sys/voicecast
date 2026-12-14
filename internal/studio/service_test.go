@@ -18,9 +18,48 @@ import (
 
 func TestTakeFiltersFitIsClamped(t *testing.T) {
 	// 6 s of speech on a 2 s line would need 3x; it must stop at 1.35.
-	got := takeFilters(Edits{FitLine: true}, 6, 2)
+	got := takeFilters(Edits{FitLine: true}, 6, 2, 0)
 	if !strings.Contains(got, "atempo=1.3500") {
 		t.Fatalf("fit not clamped: %s", got)
+	}
+	// Linear normalization must never use single-pass dynamic loudnorm.
+	norm := takeFilters(Edits{Normalize: true}, 2, 2, 4.5)
+	if strings.Contains(norm, "loudnorm") || !strings.Contains(norm, "volume=4.5000dB") {
+		t.Fatalf("unexpected normalize filter: %s", norm)
+	}
+}
+
+func TestMixDubPreservesMonoTakeVolume(t *testing.T) {
+	ffmpegOrSkip(t)
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "takes"), 0o755)
+	// Silent background and vocals so the mixed output contains only the dubbed take.
+	if err := ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2", filepath.Join(dir, "background.wav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2", filepath.Join(dir, "vocals.wav")); err != nil {
+		t.Fatal(err)
+	}
+	// Mono 440 Hz sine (lavfi sine defaults to ~ -23 dB mean; boost to ~ -18 dB).
+	takePath := filepath.Join(dir, "takes", "t1.mix.wav")
+	if err := ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=2.0", "-af", "volume=6dB", "-ar", "48000", "-ac", "1", takePath); err != nil {
+		t.Fatal(err)
+	}
+	before := measureLinearNorm(takePath, "anull")
+	p := &Project{
+		ID: "p1", Duration: 2,
+		Characters: []Character{{ID: "c1"}},
+		Lines:      []Line{{ID: "l1", CharacterID: "c1", Start: 0, End: 2, TakeID: "t1"}},
+		Takes:      []Take{{ID: "t1", LineID: "l1", Rendered: "takes/t1.mix.wav", Duration: 2}},
+	}
+	out := filepath.Join(dir, "mix.wav")
+	if err := mixDub(dir, p, true, out); err != nil {
+		t.Fatal(err)
+	}
+	// Check that pan=stereo kept the mono take within 0.2 dB of its input level (not -3.0 dB!).
+	after := measureLinearNorm(out, "anull")
+	if math.Abs(after-before) > 0.2 {
+		t.Fatalf("mono take level shifted in mixDub: before=%.2f dB, after=%.2f dB (diff %+.2f dB)", before, after, after-before)
 	}
 }
 

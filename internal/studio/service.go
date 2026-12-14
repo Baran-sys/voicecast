@@ -1050,7 +1050,7 @@ func (s *Service) AddTakeFromFile(id, lineID, targetID, path string, auto bool, 
 	if err != nil {
 		return nil, err
 	}
-	t := Take{ID: newID(), LineID: lineID, Matches: []Match{}, Edits: Edits{Speed: 1, Normalize: true}}
+	t := Take{ID: newID(), LineID: lineID, Matches: []Match{}, Edits: Edits{Speed: 1, Normalize: false}}
 	if err := os.MkdirAll(filepath.Join(dir, "takes"), 0o755); err != nil {
 		return nil, err
 	}

@@ -164,15 +164,19 @@ func recordingGain(speech bool, peak, loud float64) (gain float64, silent bool) 
 }
 
 // takeFilters builds the ffmpeg filter chain for a take. lineLength is zero for
-// takes that do not belong to a line.
-func takeFilters(e Edits, rawLength, lineLength float64) string {
+// takes that do not belong to a line. normGainDB is a pre-measured static gain
+// applied when Normalize is enabled, avoiding single-pass dynamic loudnorm
+// pumping on short dubbing clips.
+func takeFilters(e Edits, rawLength, lineLength, normGainDB float64) string {
 	start := clamp(e.TrimStart, 0, rawLength)
 	end := clamp(rawLength-e.TrimEnd, start+0.05, math.Max(rawLength, start+0.05))
 	chain := []string{
 		fmt.Sprintf("atrim=start=%s:end=%s", num(start), num(end)),
 		"asetpts=PTS-STARTPTS",
 		fmt.Sprintf("aresample=%d", mixRate),
-		"highpass=f=60",
+	}
+	if e.Denoise || e.Normalize {
+		chain = append(chain, "highpass=f=60")
 	}
 	if e.Denoise {
 		chain = append(chain, "afftdn=nf=-28")
@@ -203,13 +207,59 @@ func takeFilters(e Edits, rawLength, lineLength float64) string {
 	if e.Echo > 0 {
 		chain = append(chain, "aecho=0.8:0.85:45|90:"+num(clamp(e.Echo, 0, 1)*0.5)+"|"+num(clamp(e.Echo, 0, 1)*0.3))
 	}
+	totalGain := clamp(e.GainDB, -30, 18)
 	if e.Normalize {
-		chain = append(chain, "loudnorm=I=-18:TP=-2:LRA=11", fmt.Sprintf("aresample=%d", mixRate))
+		totalGain += normGainDB
 	}
-	if e.GainDB != 0 {
-		chain = append(chain, "volume="+num(clamp(e.GainDB, -30, 18))+"dB")
+	if math.Abs(totalGain) > 0.05 {
+		chain = append(chain, "volume="+num(totalGain)+"dB")
+	}
+	if e.Normalize || totalGain > 0 {
+		chain = append(chain, "alimiter=limit=0.95:level=false")
 	}
 	return strings.Join(chain, ",")
+}
+
+// measureLinearNorm computes a constant gain (dB) so a take sits near normal
+// dialogue loudness (-15 dB mean) without clipping (peak <= -1.5 dBFS) and
+// without the dynamic pumping that single-pass loudnorm causes on short clips.
+func measureLinearNorm(sourcePath, filterChain string) float64 {
+	tool := findTool("ffmpeg")
+	if tool == "" {
+		return 0
+	}
+	out, err := exec.Command(tool, "-hide_banner", "-i", sourcePath,
+		"-af", filterChain+",volumedetect", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		return 0
+	}
+	var meanVol, maxVol float64
+	var hasMean, hasMax bool
+	for _, line := range strings.Split(string(out), "\n") {
+		if idx := strings.Index(line, "mean_volume:"); idx >= 0 {
+			fields := strings.Fields(line[idx+len("mean_volume:"):])
+			if len(fields) > 0 {
+				if v, err := strconv.ParseFloat(fields[0], 64); err == nil {
+					meanVol, hasMean = v, true
+				}
+			}
+		} else if idx := strings.Index(line, "max_volume:"); idx >= 0 {
+			fields := strings.Fields(line[idx+len("max_volume:"):])
+			if len(fields) > 0 {
+				if v, err := strconv.ParseFloat(fields[0], 64); err == nil {
+					maxVol, hasMax = v, true
+				}
+			}
+		}
+	}
+	if !hasMean || !hasMax || meanVol <= -65 {
+		return 0
+	}
+	gain := -15.0 - meanVol
+	if maxVol+gain > -1.5 {
+		gain = -1.5 - maxVol
+	}
+	return clamp(gain, -12, 18)
 }
 
 // renderTake writes the edited version of a take and returns its length.
@@ -218,9 +268,17 @@ func renderTake(dir string, t *Take, lineLength float64) error {
 	if t.Edits.UseConverted && t.Converted != "" {
 		source = t.Converted
 	}
+	srcPath := filepath.Join(dir, source)
+	var normGain float64
+	if t.Edits.Normalize {
+		preEdits := t.Edits
+		preEdits.Normalize = false
+		preEdits.GainDB = 0
+		normGain = measureLinearNorm(srcPath, takeFilters(preEdits, t.RawLength, lineLength, 0))
+	}
 	out := "takes/" + t.ID + ".mix.wav"
-	err := ffmpeg("-i", filepath.Join(dir, source),
-		"-af", takeFilters(t.Edits, t.RawLength, lineLength),
+	err := ffmpeg("-i", srcPath,
+		"-af", takeFilters(t.Edits, t.RawLength, lineLength, normGain),
 		"-ar", strconv.Itoa(mixRate), "-ac", "1", filepath.Join(dir, out))
 	if err != nil {
 		return err
@@ -366,8 +424,11 @@ func mixDub(dir string, p *Project, keepOriginal bool, out string) error {
 		}
 	}
 
+	// Mono takes must be copied to both stereo channels at 0 dB (not -3 dB from
+	// swresample's default channel_layouts upmix) so dub volume matches the booth.
+	takeFormat := fmt.Sprintf("aresample=%d,pan=stereo|c0=c0|c1=c0", mixRate)
 	for _, t := range takes {
-		add(t.path, fmt.Sprintf("%s,adelay=%d:all=1", format, int(t.start*1000)))
+		add(t.path, fmt.Sprintf("%s,adelay=%d:all=1", takeFormat, int(t.start*1000)))
 	}
 
 	graph = append(graph, fmt.Sprintf("%samix=inputs=%d:duration=first:normalize=0,alimiter=limit=0.97:level=false[out]", labels, next))
