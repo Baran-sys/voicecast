@@ -1,76 +1,71 @@
 # VoiceCast
 
-Dublaj sanatçıları için masaüstü stüdyosu. Go, [Wails 3](https://v3.wails.io) ve Svelte 5 ile yazıldı. Ses işleme tamamen bu bilgisayarda yapılır.
+Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3](https://v3.wails.io) ve Svelte 5 ile geliştirildi; tüm ses işleme doğrudan bilgisayarınızda yapılır.
 
-## Neler yapar
+## Özellikler
 
-- Dosyayı içeri aldığınızda hangi aralığın analiz edileceğini sorar: videoyu (ses dosyasında dalga formunu) oynatıp başlangıcı ve bitişi işaretlersiniz, çubuktan sürükleyebilir ya da zamanları elle yazabilirsiniz. Yalnız seçilen aralık ayrıştırılır, yazıya dökülür ve düzenlenir. Tüm dosya için "Tüm dosyayı analiz et" düğmesi vardır; analiz ayarları ekranındaki "Aralığı değiştir" ile başka bir aralık seçilir.
-- Videodan veya ses dosyasından arka plan sesini ayırır.
-- Karakterleri otomatik bulur, her birinin ses örneğini ve transkriptini çıkarır.
-- Her karaktere ayrı bir ses kanalı çıkarır. Aynı anda konuşulan yerleri (iki replik aynı aralıkta, farklı karakterler) MossFormer2 veya SpeechBrain SepFormer ile bölüp kanallara dağıtır; bir repliği dublajlamak ötekinin sesini silmez. Sesler yanlış karakterlere giderse repliğin altındaki "Sesleri değiştir" ile düzeltilir. Bir ayırma hattı seçiliyse (örn. `pyannote/speaker-diarization-community-1`, Hugging Face'te koşulları kabul edip `.venv/bin/hf download pyannote/speaker-diarization-community-1` ile indirilir) konuşmacılar sesten bulunur, kelimeler konuşmacılara atanır ve çakışmalar kendiliğinden ayrılıp ayrı yazıya dökülür; hat seçili değilse çakışmalar `pyannote/speaker-diarization-community-1`'in segmentasyon ağıyla bulunur (indirilmemişse tüm konuşma taranır, çok daha yavaştır), yalnızca bulunan yerler ayrılıp ayrı yazıya dökülür ve ikinci repliği elle de ekleyebilirsiniz. Eski veya gürültülü kayıtlarda ayırma kusurlu olabilir, sesler birbirine sızabilir. Varsayılan MossFormer2 modeli ilk kullanımda indirilir (670 MB).
-- Hatalı yerleri elle düzeltmenizi sağlar: replik aralığı, karakteri ve metni değiştirilir, yeni replik eklenir veya silinir. Silinen repliğin kayıtları "Ses testi" bölümünde kalır.
-- Yanlış karaktere düşen replikleri başka bir karaktere taşıyabilirsiniz: karakter listesindeki her satırın sağındaki ok, o karakterin repliklerini listeleyen bir ekran açar. Repliklerin hepsini ya da tek tek işaretlediklerinizi seçtiğiniz karaktere geçirir; kayıtlar da birlikte gider, repliği kalmayan karakter listeden kalkar. Aynı ekran bir karakteri ikiye ayırmak için de kullanılır: ikinci kişinin repliklerini işaretleyip yeni karaktere taşırsınız.
-- Analizin atladığı ya da başka biriyle aynı karaktere koyduğu bir ses için karakter listesinin başlığındaki "+" ile boş bir karakter eklersiniz: adını yazıp replikleri ona verirsiniz. Repliği olmayan bu karakter, replik verilene kadar listede durur ve yanındaki çöp kutusuyla silinir.
-- Tek bir karakteri videoyla senkron dinletir (replik seslerini belleğe alıp Web Audio ile videoya eşler).
-- Alttaki dinleme panelinden orijinal repliği, kendi kaydınızı veya dönüştürülmüş sesi dinlerken videonun ilgili anını da sessiz olarak birlikte oynatır.
-- Transkript (`faster-whisper`, Hugging Face Transformers Whisper), ses izi (`WeSpeaker ResNet34`, `pyannote/embedding`, SpeechBrain ECAPA-TDNN/Xvector, ONNX), ayırma hattı (`pyannote`) ve aynı anda konuşanları ayırma (`MossFormer2`, `SpeechBrain SepFormer`) modellerini, dil, arama genişliği, VAD ve çalışma birimi (`Otomatik / Apple GPU (MPS) / NVIDIA GPU (CUDA) / CPU`) ayarlarıyla birlikte Ayarlar ekranından değiştirmenizi sağlar.
-- Kaydınızın hangi karaktere ne kadar benzediğini modele göre kalibre edilmiş benzerlik yüzdesiyle ölçer.
-- Kaydınızı seçtiğiniz karakterin sesine dönüştürür ve repliğin üstüne yerleştirir.
-- Canlı dalga formu ve seviye uyarısıyla kayıt alır ya da dosyadan ses ekler; orijinali, kaydınızı ve sonucu ayrı ayrı dinletir.
-- Kayıtları elle düzenlemenizi sağlar: kırpma, kaydırma, düzey, perde, hız, yankı, gürültü azaltma, kompresör.
-- Dublajlı videoyu dışa aktarır.
-- Tüm sahneyi tek zip'e paketler: başlıktaki "Paketle" ya da proje listesindeki zip simgesi, kesilen videoyu, sesleri, karakter kanallarını, kayıtları ve metinleri (replik, karakter, kelime ve harf sayıları dahil) `voicecast.json` ile `project.json` olarak gömer. Zip'i başlangıç ekranına bırakmak ya da seçmek sahneyi doğrudan stüdyoda açar. Her dosyanın sağlama toplamı doğrulanır; zip değilse, bozuksa, değiştirilmişse, eksik dosya ya da tutarsız metin varsa hangi nedenle açılamadığı söylenir ve hiçbir şey eklenmez.
-- Üstteki "Metni dışa aktar" ve "Sesleri dışa aktar" düğmeleri karakterleri tek tek ya da hepsini seçtirir. Metin, uygulamadaki son haliyle (elle düzeltilen metinler, aralıklar ve karakterler dahil) zaman damgalı .txt olarak yazılır: seçilenler tek dosyada ya da her karakter ayrı dosyada. Ses, seçilen her karakter için özgün zamanlamayla bir .wav yazar; istenirse fon müziği ve tüm ses de eklenir.
+- **Aralık seçimi:** Videonun veya sesin yalnızca seçtiğiniz bölümünü analiz eder.
+- **Ses ayrıştırma ve transkript:** Arka plan sesini ayırır, konuşmaları metne döker ve karakterleri otomatik gruplar.
+- **Aynı anda konuşanları ayırma:** Çakışan konuşmaları karakter kanallarına böler; tek bir karakteri videoyla senkron dinleyebilirsiniz.
+- **Manuel düzenleme:** Replik aralığı, metin ve karakter atamalarını düzenleyebilir, karakter ekleyip birleştirebilirsiniz.
+- **Kayıt, benzerlik ve ses dönüştürme:** Canlı seviye göstergesiyle kayıt alır ya da harici ses yükler, karakterlere ses benzerliğini ölçer ve sesi hedef karaktere dönüştürür.
+- **Ses düzenleme ve dışa aktarma:** Kırpma, hız, perde, yankı, gürültü azaltma gibi efektlerle dublajlı video/ses, zaman damgalı metin ve karakter seslerini dışa aktarır.
+- **Proje paketleme (.zip):** Seçilen sahneyi, sesleri, kayıtları, metinleri ve kullanılan model bilgisini tek `.zip` dosyasında paylaşır.
 
-## Kurulum
+## İndirme ve Kurulum
 
-Gerekenler: Go 1.26+, Node 20+, [Wails 3 CLI](https://v3.wails.io), [uv](https://docs.astral.sh/uv/) ve ffmpeg. macOS (Apple Silicon) üzerinde denendi.
+### 1. Uygulamayı Kurma
 
+- **macOS:** **Releases** sayfasından `voicecast.dmg` dosyasını indirip açın ve `voicecast.app` uygulamasını **Uygulamalar (`Applications`)** klasörüne sürükleyin.
+- **Windows:** **Releases** sayfasından `voicecast.exe` dosyasını indirip çalıştırın.
+
+### 2. Ses Motoru (Python) Kurulumu
+
+Uygulama ses işleme için yerel Python ortamı ve `ffmpeg` kullanır. Proje klasöründe bir kez aşağıdaki komutları çalıştırın:
+
+**macOS:**
 ```sh
 brew install ffmpeg uv
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r engine/requirements.txt
 uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
-
-# İsteğe bağlı: varsayılan ses izi modelini önceden indirmek (25 MB, açık model)
-.venv/bin/hf download pyannote/wespeaker-voxceleb-resnet34-LM
 ```
 
-İsteğe bağlı olarak kullanabileceğiniz `pyannote/speaker-diarization-community-1` ayırma hattı ve eski `pyannote/embedding` modeli erişim onayı ister: model sayfasında koşulları kabul edip `.venv/bin/hf auth login` ile giriş yaptıktan sonra indirebilirsiniz.
+**Windows (PowerShell):**
+```powershell
+winget install Gyan.FFmpeg astral-sh.uv
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r engine\requirements.txt
+uv pip install --python .venv\Scripts\python.exe --no-deps clearvoice==0.1.2 speechbrain>=1.1
+```
 
-## Çalıştırma
+> Uygulamayı proje klasörü dışına (`Applications` vb.) taşırsanız `VOICECAST_HOME` ortam değişkenini bu proje klasörünün yoluna ayarlayın.
+
+## Geliştirme ve Paketleme
+
+Kaynak koddan çalıştırmak veya kendi `.dmg` / `.exe` paketinizi üretmek için Go 1.26+, Node 20+ ve [Wails 3 CLI](https://v3.wails.io) gerekir:
 
 ```sh
-wails3 dev       # geliştirme
-wails3 package   # bin/voicecast.app
+wails3 dev                       # geliştirme modunda çalıştır
+wails3 task darwin:package:dmg   # macOS için bin/voicecast.dmg üret
+wails3 task windows:build        # Windows için bin/voicecast.exe üret
 ```
 
-Paketlenen uygulama Python motorunu içine almaz. `engine/`, `models/` ve `.venv/` klasörlerini uygulamanın üst klasörlerinde arar; uygulamayı başka yere taşırsanız `VOICECAST_HOME` değişkenini proje klasörüne ayarlayın.
+## Modeller
 
-## Kullanılan açık kaynak
+Varsayılan modeller ilk analizde otomatik indirilir (Hugging Face onayı gerekmez). İsterseniz **Ayarlar** ekranından farklı Hugging Face modellerini veya yerel klasördeki harici modelleri seçebilirsiniz.
 
-| İş | Araç |
+| İş | Varsayılan / Desteklenen Araçlar |
 | --- | --- |
-| Arka plan ayrıştırma | [Demucs](https://github.com/adefossez/demucs) (htdemucs) |
-| Transkript ve konuşma algılama | [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Transformers](https://github.com/huggingface/transformers) (Whisper) |
-| Ses izi ve benzerlik | [pyannote.audio](https://github.com/pyannote/pyannote-audio) (`WeSpeaker ResNet34`, `pyannote/embedding`), [SpeechBrain](https://github.com/speechbrain/speechbrain), [ONNX Runtime](https://onnxruntime.ai) |
-| Aynı anda konuşanları ayırma | [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio) (MossFormer2), [SpeechBrain](https://github.com/speechbrain/speechbrain) (SepFormer) |
-| Ses dönüştürme | [coqui-tts](https://github.com/idiap/coqui-ai-TTS): kNN-VC, OpenVoice v2, FreeVC |
-| Kesme, efekt, miks | ffmpeg |
-| İkonlar | [Phosphor](https://phosphoricons.com), [Iconify](https://iconify.design) üzerinden (`frontend/scripts/fetch-icons.sh`) |
+| Arka plan ayrıştırma | [Demucs](https://github.com/adefossez/demucs) (`htdemucs`) |
+| Transkript | [faster-whisper](https://github.com/SYSTRAN/faster-whisper), Hugging Face Transformers (Whisper) |
+| Ses izi ve benzerlik | [WeSpeaker ResNet34](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM), `pyannote/embedding`, [SpeechBrain](https://github.com/speechbrain/speechbrain), ONNX |
+| Çakışma ayırma | [MossFormer2](https://huggingface.co/alibabasglab/MossFormer2_SS_16K), [SpeechBrain SepFormer](https://github.com/speechbrain/speechbrain) |
+| Ses dönüştürme | [coqui-tts](https://github.com/idiap/coqui-ai-TTS) (kNN-VC, OpenVoice v2, FreeVC) |
+| Kesme, efekt, miks | `ffmpeg` |
 
-Model dosyalarının kendi lisansları vardır; ticari kullanımdan önce kontrol edin.
+> İsteğe bağlı `pyannote/speaker-diarization-community-1` ayırma hattı ve eski `pyannote/embedding` modeli Hugging Face onayı gerektirir (`hf auth login` sonrası indirilebilir).
 
-## Bilinmesi gerekenler
+## Lisans
 
-- İlk analiz ve ilk dönüştürme sırasında modeller indirilir.
-- Ayarlar ekranı yalnız diskteki modelleri listeler: `models/`, Hugging Face önbelleği ve eklediğiniz klasörler. Yeni model için `.venv/bin/hf download <ad>`.
-- Desteklenen model biçimleri: metin çıkarma için `faster-whisper` (CTranslate2) veya Hugging Face Transformers Whisper; ses izi için `pyannote`, SpeechBrain (ECAPA-TDNN/Xvector) veya ONNX konuşmacı modelleri; ayırma hattı için `pyannote` diarization; aynı anda konuşanları ayırma için `MossFormer2` (`last_best_checkpoint.pt`) veya `SpeechBrain SepFormer`.
-- Çalışma birimi varsayılan olarak `Otomatik (en hızlı)` seçilidir (`CUDA → MPS → CPU`); desteklenmiyorsa CPU kullanılır ve Ayarlar → Gelişmiş altından değiştirilebilir.
-- Ayarlar `~/Library/Application Support/voicecast/settings.json` dosyasında tutulur.
-- Çok kısa replikler yanlış karaktere gidebilir. Replik listesinden karakteri değiştirebilir veya iki karakteri birleştirebilirsiniz.
-- Proje klasörü, başka bir aralık seçebilmeniz için dosyanın tamamının sesini (`source.wav`) ve videosunu (`preview.mp4`) da tutar. Seçilen aralığın sesi ve videosu ayrıca yazılır, yani aralık seçilen projeler dosyanın bir kopyası kadar daha yer kaplar.
-- Kayıt alırken kulaklık takın, yoksa fon sesi mikrofona girer.
-- Bir başkasının sesine dönüştürme yaparken o kişinin ve eserin hak sahibinin iznini alın.
-
-Proje verileri `~/Library/Application Support/voicecast` altında tutulur.
+Bu proje [MIT Lisansı](LICENSE) ile lisanslanmıştır.
