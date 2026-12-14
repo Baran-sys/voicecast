@@ -300,3 +300,175 @@ func TestBadArchivesAreRefused(t *testing.T) {
 		t.Fatal("escaped the folder")
 	}
 }
+
+func TestArchiveRecordsModelsAndWarnsWhenMissing(t *testing.T) {
+	dir, p := archiveProjectDir(t)
+	// Legacy project without p.Models set directly, but voiceprints.json and Method present.
+	p.Method = "pyannote/speaker-diarization-community-1"
+	p.Models = ProjectModels{
+		Transcribe: "missing-org/custom-whisper",
+		Separator:  "missing-org/custom-separator",
+	}
+	vpJSON := `{"model":"/Users/other-user/Models/custom-wespeaker","prints":{"c1":[1,0]}}`
+	if err := os.WriteFile(filepath.Join(dir, "voiceprints.json"), []byte(vpJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	zipPath := filepath.Join(t.TempDir(), "models.zip")
+	if err := writeArchive(dir, p, zipPath); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify voicecast.json manifest inside the zip carries all 4 model names.
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest ArchiveManifest
+	for _, f := range zr.File {
+		if f.Name == archiveManifest {
+			data, _ := readEntry(f, maxManifestSize)
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	zr.Close()
+
+	if manifest.Models.Transcribe != "missing-org/custom-whisper" ||
+		manifest.Models.Embedding != "/Users/other-user/Models/custom-wespeaker" ||
+		manifest.Models.Separator != "missing-org/custom-separator" ||
+		manifest.Models.Pipeline != "pyannote/speaker-diarization-community-1" {
+		t.Fatalf("manifest models not recorded: %+v", manifest.Models)
+	}
+
+	// Isolate HF cache so none of the fake models exist locally.
+	t.Setenv("HF_HUB_CACHE", t.TempDir())
+	var svc Service
+	if err := svc.init(t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.ServiceShutdown()
+
+	imported, err := svc.ImportProject(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"bilgisayarınızda yüklü değil",
+		"transkript: missing-org/custom-whisper",
+		"ses izi: custom-wespeaker [yerel klasör: /Users/other-user/Models/custom-wespeaker]",
+		"çakışma ayırma: missing-org/custom-separator",
+		"ayırma hattı: pyannote/speaker-diarization-community-1",
+	} {
+		if !strings.Contains(imported.Notice, want) {
+			t.Fatalf("notice %q missing %q", imported.Notice, want)
+		}
+	}
+
+	// Now simulate all project models being installed in a local model folder:
+	// opening must succeed with zero warning even if Settings selects other models.
+	modelRoot := t.TempDir()
+	write := func(rel, content string) {
+		full := filepath.Join(modelRoot, rel)
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		os.WriteFile(full, []byte(content), 0o644)
+	}
+	write("my-whisper/model.bin", "x")
+	write("my-whisper/vocabulary.txt", "x")
+	write("my-whisper/config.json", `{"alignment_heads":[]}`)
+	write("my-wespeaker/wespeaker_model.onnx", "x")
+	write("my-sepformer/hyperparams.yaml", "MaskNet: !new:speechbrain.lobes.models.dual_path.Dual_Path_Model\n")
+	write("my-sepformer/encoder.ckpt", "x")
+	write("my-sepformer/decoder.ckpt", "x")
+	write("my-sepformer/masknet.ckpt", "x")
+
+	if _, err := svc.SaveSettings(Settings{ModelFolders: []string{modelRoot}}); err != nil {
+		t.Fatal(err)
+	}
+
+	dir2, p2 := archiveProjectDir(t)
+	p2.Models = ProjectModels{
+		Transcribe: filepath.Join(modelRoot, "my-whisper"),
+		Embedding:  filepath.Join(modelRoot, "my-wespeaker"),
+		Separator:  filepath.Join(modelRoot, "my-sepformer"),
+	}
+	vp2 := `{"model":"` + filepath.ToSlash(filepath.Join(modelRoot, "my-wespeaker")) + `","prints":{"c1":[1,0]}}`
+	os.WriteFile(filepath.Join(dir2, "voiceprints.json"), []byte(vp2), 0o644)
+	zipPath2 := filepath.Join(t.TempDir(), "installed.zip")
+	if err := writeArchive(dir2, p2, zipPath2); err != nil {
+		t.Fatal(err)
+	}
+
+	imported2, err := svc.ImportProject(zipPath2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported2.Notice != "" {
+		t.Fatalf("expected no warning when all project models are installed, got: %q", imported2.Notice)
+	}
+}
+
+func TestImportAutomaticallyReprintsMissingVoiceprintModel(t *testing.T) {
+	ffmpegOrSkip(t)
+	home := findHome()
+	if home == "" {
+		t.Skip("engine home not found")
+	}
+	if _, err := os.Stat(filepath.Join(home, "models", "pyannote-embedding", "pytorch_model.bin")); err != nil {
+		t.Skip("bundled pyannote-embedding not present")
+	}
+
+	dir, p := archiveProjectDir(t)
+	// Replace dummy characters/c1.wav with real 2 s audible waveform so the real embedder can compute a voiceprint.
+	refWav := filepath.Join(dir, "characters", "c1.wav")
+	if err := ffmpeg("-f", "lavfi", "-i", "sine=frequency=220:duration=2.0", "-ac", "1", "-ar", "16000", refWav); err != nil {
+		t.Fatal(err)
+	}
+	p.Models = ProjectModels{
+		Embedding: "/Users/another-person/Models/nonexistent-wespeaker",
+	}
+	os.WriteFile(filepath.Join(dir, "voiceprints.json"),
+		[]byte(`{"model":"/Users/another-person/Models/nonexistent-wespeaker","prints":{"c1":[1,0]}}`), 0o644)
+
+	zipPath := filepath.Join(t.TempDir(), "foreign-model.zip")
+	if err := writeArchive(dir, p, zipPath); err != nil {
+		t.Fatal(err)
+	}
+
+	// Isolate HF cache so only bundled pyannote/embedding is installed on this machine.
+	t.Setenv("HF_HUB_CACHE", t.TempDir())
+	t.Setenv("HF_HUB_OFFLINE", "1")
+	var svc Service
+	if err := svc.init(t.TempDir(), home); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.ServiceShutdown()
+	if _, err := svc.SaveSettings(Settings{EmbeddingModel: "pyannote/embedding"}); err != nil {
+		t.Fatal(err)
+	}
+
+	imported, err := svc.ImportProject(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported.Notice, "nonexistent-wespeaker") ||
+		!strings.Contains(imported.Notice, "pyannote/embedding modeline otomatik geçildi") {
+		t.Fatalf("unexpected notice: %q", imported.Notice)
+	}
+	if imported.Models.Embedding != "pyannote/embedding" {
+		t.Fatalf("project model was not switched: %+v", imported.Models)
+	}
+
+	// Now run a real voice similarity test (AddTakeFromFile with empty lineID) using c1.wav:
+	// it must succeed without error and produce a 1.0 (100%) match against c1.
+	importedDir, _ := svc.store.dir(imported.ID)
+	afterMatch, err := svc.AddTakeFromFile(imported.ID, "", "", filepath.Join(importedDir, "characters", "c1.wav"), false, "knnvc")
+	if err != nil {
+		t.Fatalf("AddTakeFromFile after automatic reprint failed: %v", err)
+	}
+	newest := afterMatch.Takes[len(afterMatch.Takes)-1]
+	if len(newest.Matches) != 1 || newest.Matches[0].CharacterID != "c1" || newest.Matches[0].Score < 0.99 {
+		t.Fatalf("expected 100%% match on c1 after reprint, got: %+v (warning=%q)", newest.Matches, newest.Warning)
+	}
+}

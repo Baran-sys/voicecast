@@ -169,19 +169,11 @@ func (s *Service) Cancel() { s.engine.stop() }
 // ListProjects returns saved projects, newest first.
 func (s *Service) ListProjects() ([]Summary, error) { return s.store.list() }
 
-// OpenProject loads one project. Projects without character channels, from an
-// earlier version or after a failed separation, get them now.
+// OpenProject loads one project, checks whether the models it used are
+// installed on this computer, switches voiceprints to an installed model when
+// the original embedding model is missing, and builds missing character channels.
 func (s *Service) OpenProject(id string) (*Project, error) {
-	p, err := s.store.load(id)
-	if err != nil || !p.Analyzed || p.Channels {
-		return p, err
-	}
-	rebuilt, err := s.rebuildCharacters(id)
-	if err != nil {
-		p.Notice = "Karakter ses kanalları hazırlanamadı: " + err.Error()
-		return p, nil
-	}
-	return rebuilt, nil
+	return s.prepareOpenedProject(id)
 }
 
 // DeleteProject removes a project and all of its recordings.
@@ -207,8 +199,150 @@ func (s *Service) PickMedia() (string, error) {
 func (s *Service) ImportProject(path string) (*Project, error) {
 	s.report("Proje paketi açılıyor", 0.1)
 	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	return s.store.importArchive(path)
+	p, err := s.store.importArchive(path)
+	s.store.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return s.prepareOpenedProject(p.ID)
+}
+
+func isModelInstalled(id, kind string, installed []LocalModel) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return true
+	}
+	if full, ok := whisperNames[id]; ok {
+		id = full
+	}
+	if slices.ContainsFunc(installed, func(m LocalModel) bool {
+		return (kind == "" || m.Kind == kind) && (m.ID == id || m.Path == id)
+	}) {
+		return true
+	}
+	if info, err := os.Stat(id); err == nil && info.IsDir() {
+		if k := modelKind(id); k != "" && (kind == "" || k == kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func fallbackModel(preferred, kind string, installed []LocalModel) string {
+	if preferred != "" && isModelInstalled(preferred, kind, installed) {
+		if full, ok := whisperNames[preferred]; ok {
+			return full
+		}
+		return preferred
+	}
+	for _, m := range installed {
+		if m.Kind == kind {
+			return m.ID
+		}
+	}
+	return ""
+}
+
+func formatModelName(id string) string {
+	if full, ok := whisperNames[id]; ok {
+		id = full
+	}
+	if strings.HasPrefix(id, "/") || strings.Contains(id, "\\") || (len(id) > 2 && id[1] == ':') {
+		clean := strings.TrimRight(strings.ReplaceAll(id, "\\", "/"), "/")
+		base := clean
+		if idx := strings.LastIndex(clean, "/"); idx >= 0 && idx+1 < len(clean) {
+			base = clean[idx+1:]
+		}
+		return fmt.Sprintf("%s [yerel klasör: %s]", base, id)
+	}
+	return id
+}
+
+func (s *Service) prepareOpenedProject(id string) (*Project, error) {
+	p, err := s.store.load(id)
+	if err != nil || !p.Analyzed {
+		return p, err
+	}
+	dir, err := s.store.dir(id)
+	if err != nil {
+		return nil, err
+	}
+
+	models := backfillModels(dir, p)
+	settings := s.Settings()
+	installed := localModels(s.home, huggingFaceCache(), settings.ModelFolders)
+
+	checks := []struct {
+		label string
+		id    string
+		kind  string
+	}{
+		{"transkript", models.Transcribe, kindTranscribe},
+		{"ses izi", models.Embedding, kindVoiceprint},
+		{"çakışma ayırma", models.Separator, kindSeparator},
+		{"ayırma hattı", models.Pipeline, kindPipeline},
+	}
+	var missing []string
+	for _, c := range checks {
+		if c.id != "" && !isModelInstalled(c.id, c.kind, installed) {
+			missing = append(missing, fmt.Sprintf("%s: %s", c.label, formatModelName(c.id)))
+		}
+	}
+
+	var notices []string
+	if len(missing) > 0 {
+		notices = append(notices, "Bu projede kullanılan model bilgisayarınızda yüklü değil ("+strings.Join(missing, "; ")+").")
+	}
+
+	if models.Embedding != "" && !isModelInstalled(models.Embedding, kindVoiceprint, installed) {
+		fallback := fallbackModel(settings.EmbeddingModel, kindVoiceprint, installed)
+		hasRefs := slices.ContainsFunc(p.Characters, func(c Character) bool {
+			if c.Reference == "" {
+				return false
+			}
+			_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(c.Reference)))
+			return err == nil
+		})
+		switch {
+		case fallback == "":
+			notices = append(notices, "Bilgisayarınızda yüklü ses izi modeli bulunamadı; ses benzerliği için Ayarlar'dan model ekleyin.")
+		case hasRefs && s.home != "":
+			s.report("Ses izleri yüklü modele uyarlanıyor", 0.6)
+			if err := s.engine.request("reprint", map[string]any{"projectDir": dir, "model": fallback}, nil, nil); err != nil {
+				notices = append(notices, "Ses benzerliği yüklü modele geçirilemedi: "+err.Error())
+			} else {
+				models.Embedding = fallback
+				notices = append(notices, fmt.Sprintf("Ses benzerliği için yüklü %s modeline otomatik geçildi.", formatModelName(fallback)))
+			}
+		case !hasRefs:
+			models.Embedding = fallback
+			notices = append(notices, fmt.Sprintf("Ses izi modeli olarak yüklü %s seçildi.", formatModelName(fallback)))
+		}
+	}
+
+	if models != p.Models {
+		if updated, err := s.store.update(id, func(proj *Project) error {
+			proj.Models = models
+			return nil
+		}); err == nil {
+			p = updated
+		}
+	}
+
+	if !p.Channels {
+		rebuilt, err := s.rebuildCharacters(id)
+		if err != nil {
+			notices = append(notices, "Karakter ses kanalları hazırlanamadı: "+err.Error())
+		} else {
+			if rebuilt.Notice != "" {
+				notices = append(notices, rebuilt.Notice)
+			}
+			p = rebuilt
+		}
+	}
+
+	p.Notice = strings.Join(notices, " ")
+	return p, nil
 }
 
 // ExportProject asks where to save and packs the project, with its video,
@@ -474,6 +608,12 @@ func (s *Service) Analyze(id string, numSpeakers int, language, model string, st
 		p.Channels = result.Warning == ""
 		nameCharacters(result.Characters)
 		p.Language, p.Method = result.Language, result.Method
+		p.Models = ProjectModels{
+			Transcribe: model,
+			Embedding:  settings.EmbeddingModel,
+			Separator:  settings.SeparatorModel,
+			Pipeline:   settings.Pipeline,
+		}
 		p.Characters, p.Lines, p.Takes = result.Characters, result.Lines, nil
 		p.Duration, p.Video = part.length, part.video
 		p.Preview, p.SourceDuration = part.preview, part.total
@@ -512,9 +652,10 @@ func (s *Service) FindCharacters(id string, numSpeakers int) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
+	settings := s.Settings()
 	var result analysis
 	err = s.engine.request("recluster", map[string]any{
-		"projectDir": dir, "lines": p.Lines, "numSpeakers": numSpeakers, "diarize": s.Settings().diarize(),
+		"projectDir": dir, "lines": p.Lines, "numSpeakers": numSpeakers, "diarize": settings.diarize(),
 	}, &result, s.report)
 	if err != nil {
 		return nil, err
@@ -523,6 +664,9 @@ func (s *Service) FindCharacters(id string, numSpeakers int) (*Project, error) {
 		p.Channels = result.Warning == ""
 		nameCharacters(result.Characters)
 		p.Method, p.Characters = result.Method, result.Characters
+		p.Models.Embedding = settings.EmbeddingModel
+		p.Models.Separator = settings.SeparatorModel
+		p.Models.Pipeline = settings.Pipeline
 		for _, found := range result.Lines {
 			if l := p.line(found.ID); l != nil {
 				l.CharacterID, l.Swapped = found.CharacterID, false
@@ -694,18 +838,28 @@ func (s *Service) rebuildCharacters(id string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
+	settings := s.Settings()
+	installed := localModels(s.home, huggingFaceCache(), settings.ModelFolders)
+	separator := settings.SeparatorModel
+	if p.Models.Separator != "" && isModelInstalled(p.Models.Separator, kindSeparator, installed) {
+		separator = p.Models.Separator
+	} else if fallback := fallbackModel(settings.SeparatorModel, kindSeparator, installed); fallback != "" {
+		separator = fallback
+	}
 	var result struct {
 		Characters []Character `json:"characters"`
 		Warning    string      `json:"warning"`
 	}
 	err = s.engine.request("references", map[string]any{
-		"projectDir": dir, "lines": p.Lines, "separator": s.Settings().SeparatorModel,
+		"projectDir": dir, "lines": p.Lines, "separator": separator,
 	}, &result, s.report)
 	if err != nil {
 		return nil, err
 	}
 	return withNotice(result.Warning)(s.store.update(id, func(p *Project) error {
 		p.Channels = result.Warning == ""
+		p.Models = backfillModels(dir, p)
+		p.Models.Separator = separator
 		p.applyReferences(result.Characters)
 		// Takes must not point at a character that is gone.
 		for i := range p.Takes {

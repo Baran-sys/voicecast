@@ -79,26 +79,35 @@ type Take struct {
 	Revision  int     `json:"revision"`
 }
 
+// ProjectModels records which models built the project's transcript, characters and voice tracks.
+type ProjectModels struct {
+	Transcribe string `json:"transcribe,omitempty"`
+	Embedding  string `json:"embedding,omitempty"`
+	Separator  string `json:"separator,omitempty"`
+	Pipeline   string `json:"pipeline,omitempty"`
+}
+
 // Project is everything known about one imported video or audio file.
 type Project struct {
-	ID             string      `json:"id"`
-	Name           string      `json:"name"`
-	CreatedAt      string      `json:"createdAt"`
-	Duration       float64     `json:"duration"` // length of the analyzed part
-	Video          string      `json:"video"`    // playable video of the analyzed part
-	Source         string      `json:"source"`   // the imported file; it may have moved since
-	Preview        string      `json:"preview"`  // playable copy of the whole file, for choosing the part
-	SourceDuration float64     `json:"sourceDuration"`
-	RangeStart     float64     `json:"rangeStart"` // where the analyzed part begins in the file
-	RangeEnd       float64     `json:"rangeEnd"`
-	Language       string      `json:"language"`
-	Method         string      `json:"method"`
-	Analyzed       bool        `json:"analyzed"`
-	Characters     []Character `json:"characters"`
-	Lines          []Line      `json:"lines"`
-	Takes          []Take      `json:"takes"`
-	Channels       bool        `json:"channels"`         // character channels match the lines
-	Notice         string      `json:"notice,omitempty"` // told to the user once, not saved
+	ID             string        `json:"id"`
+	Name           string        `json:"name"`
+	CreatedAt      string        `json:"createdAt"`
+	Duration       float64       `json:"duration"` // length of the analyzed part
+	Video          string        `json:"video"`    // playable video of the analyzed part
+	Source         string        `json:"source"`   // the imported file; it may have moved since
+	Preview        string        `json:"preview"`  // playable copy of the whole file, for choosing the part
+	SourceDuration float64       `json:"sourceDuration"`
+	RangeStart     float64       `json:"rangeStart"` // where the analyzed part begins in the file
+	RangeEnd       float64       `json:"rangeEnd"`
+	Language       string        `json:"language"`
+	Method         string        `json:"method"`
+	Models         ProjectModels `json:"models,omitempty"`
+	Analyzed       bool          `json:"analyzed"`
+	Characters     []Character   `json:"characters"`
+	Lines          []Line        `json:"lines"`
+	Takes          []Take        `json:"takes"`
+	Channels       bool          `json:"channels"`         // character channels match the lines
+	Notice         string        `json:"notice,omitempty"` // told to the user once, not saved
 }
 
 // wholeFile is the length of the imported file; projects saved before the range

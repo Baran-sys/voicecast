@@ -38,13 +38,20 @@
       : `Dosyanın ${clock(part.start)} – ${clock(part.end)} arası (${clock(part.end - part.start)}) analiz edilir.`,
   );
 
-  // Start from the saved settings, and again after the settings screen closes.
+  // Start from the project's own installed model when re-analyzing, else saved settings.
   $effect(() => {
     if (app.settingsOpen) return;
     Promise.all([Service.Settings(), Service.LocalModels()]).then(
       ([s, found]) => {
-        [speakers, language, model] = [s.speakers, s.language, s.transcribeModel];
-        models = (found ?? []).filter((m) => m.kind === "transcribe");
+        const available = (found ?? []).filter((m) => m.kind === "transcribe");
+        const projectModel = app.project?.models?.transcribe ?? "";
+        const chosenModel =
+          projectModel && available.some((m) => m.id === projectModel || m.path === projectModel)
+            ? projectModel
+            : s.transcribeModel;
+        const chosenLang = app.project?.analyzed && app.project.language ? app.project.language : s.language;
+        [speakers, language, model] = [s.speakers, chosenLang, chosenModel];
+        models = available;
       },
       (error) => notify(errorText(error), true),
     );

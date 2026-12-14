@@ -68,8 +68,52 @@ type ArchiveManifest struct {
 	Version    int            `json:"version"`
 	ExportedAt string         `json:"exportedAt"`
 	Name       string         `json:"name"`
+	Models     ProjectModels  `json:"models,omitempty"`
 	Summary    ArchiveSummary `json:"summary"`
 	Files      []ArchiveFile  `json:"files"`
+}
+
+// readVoiceprintModel inspects voiceprints.json in dir and returns the embedding
+// model name recorded there, or "" if none is present.
+func readVoiceprintModel(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "voiceprints.json"))
+	if err != nil {
+		return ""
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(data, &raw) != nil || len(raw) == 0 {
+		return ""
+	}
+	if m, ok := raw["model"]; ok {
+		var name string
+		if json.Unmarshal(m, &name) == nil {
+			return strings.TrimSpace(name)
+		}
+	}
+	if _, ok := raw["prints"]; ok {
+		return ""
+	}
+	// Earlier versions wrote a bare map of characterId -> float vector with pyannote/embedding.
+	for _, v := range raw {
+		var vec []float64
+		if json.Unmarshal(v, &vec) == nil && len(vec) > 0 {
+			return "pyannote/embedding"
+		}
+		break
+	}
+	return ""
+}
+
+// backfillModels fills missing model fields on older projects from voiceprints.json and Method.
+func backfillModels(dir string, p *Project) ProjectModels {
+	m := p.Models
+	if vp := readVoiceprintModel(dir); vp != "" {
+		m.Embedding = vp
+	}
+	if m.Pipeline == "" && p.Method != "" && p.Method != "clustering" {
+		m.Pipeline = p.Method
+	}
+	return m
 }
 
 // summarize counts what the script holds, per character and in all.
@@ -123,6 +167,7 @@ func writeArchive(dir string, p *Project, out string) (err error) {
 	// The imported file's location means nothing on another computer.
 	shared := *p
 	shared.Source, shared.Notice = "", ""
+	shared.Models = backfillModels(dir, &shared)
 	projectJSON, err := json.MarshalIndent(&shared, "", "  ")
 	if err != nil {
 		return err
@@ -174,7 +219,7 @@ func writeArchive(dir string, p *Project, out string) (err error) {
 
 	manifest := ArchiveManifest{
 		Format: archiveFormat, Version: archiveVersion, Name: p.Name,
-		ExportedAt: time.Now().Format(time.RFC3339), Summary: summarize(p),
+		ExportedAt: time.Now().Format(time.RFC3339), Models: shared.Models, Summary: summarize(p),
 		Files: []ArchiveFile{},
 	}
 	for _, rel := range rels {
@@ -532,11 +577,15 @@ func (s *store) importArchive(src string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, _, err := readArchive(src, tmp)
+	p, manifest, err := readArchive(src, tmp)
 	if err != nil {
 		os.RemoveAll(tmp)
 		return nil, err
 	}
+	if p.Models == (ProjectModels{}) && manifest.Models != (ProjectModels{}) {
+		p.Models = manifest.Models
+	}
+	p.Models = backfillModels(tmp, p)
 	p.ID = newID()
 	p.CreatedAt = time.Now().Format(time.RFC3339)
 	p.Source, p.Notice = "", ""

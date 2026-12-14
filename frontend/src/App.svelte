@@ -63,7 +63,8 @@
       repicking = false;
       range = null;
       app.project = asProject(project);
-      notify("Proje paketi açıldı");
+      if (project.notice) notify(project.notice, true);
+      else notify("Proje paketi açıldı");
     }
   }
 

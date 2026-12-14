@@ -207,10 +207,25 @@ def _onnx_embedder(onnx_path):
     return run
 
 
+def _cached_model_folder(name):
+    folder = Path(name)
+    if folder.is_dir():
+        return folder
+    try:
+        from huggingface_hub import snapshot_download
+
+        resolved = Path(snapshot_download(repo_id=name, local_files_only=True))
+        if resolved.is_dir():
+            return resolved
+    except Exception:
+        pass
+    return None
+
+
 def embedder(name=DEFAULT_EMBEDDING):
     def build():
-        folder = Path(name)
-        if folder.is_dir():
+        folder = _cached_model_folder(name)
+        if folder is not None:
             if (folder / "hyperparams.yaml").exists() and (folder / "embedding_model.ckpt").exists():
                 from speechbrain.inference.classifiers import EncoderClassifier
 
@@ -1089,6 +1104,20 @@ def cmd_references(projectDir, lines, separator=channels.SEPARATOR):
     model, _ = voiceprints(project_dir)
     characters, warning = build_references(project_dir, lines, model, separator)
     return {"characters": characters, "warning": warning}
+
+
+def cmd_reprint(projectDir, model=DEFAULT_EMBEDDING):
+    """Rebuild voiceprints.json from existing characters/*.wav with an installed embedding model."""
+    project_dir = Path(projectDir)
+    ref_dir = project_dir / "characters"
+    prints = {}
+    if ref_dir.is_dir():
+        for wav in sorted(ref_dir.glob("*.wav")):
+            speech = _speech_only(read_mono(wav))
+            if len(speech) > 0:
+                prints[wav.stem] = embed(speech, model).tolist()
+    (project_dir / "voiceprints.json").write_text(json.dumps({"model": model, "prints": prints}))
+    return {"model": model, "count": len(prints)}
 
 
 def cmd_match(projectDir, audio):
