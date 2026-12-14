@@ -19,7 +19,7 @@ func archiveProjectDir(t *testing.T) (string, *Project) {
 	files := map[string]string{
 		"audio.wav": "a", "vocals.wav": "v", "background.wav": "b", "source.wav": "s",
 		"video.mp4": "video", "preview.mp4": "whole", "characters/c1.wav": "ref",
-		"tracks/c1.flac": "track", "takes/t1.wav": "take", "voiceprints.json": "{}",
+		"tracks/c1.flac": "track", "takes/t1.wav": "take", "takes/tfree.wav": "probe", "voiceprints.json": "{}",
 		// rebuilt on demand, so never packed
 		"clips/c1-0-1000-1.wav": "clip", "tracks/cache/x.npy": "cache", "preview.wav": "p", "export.wav": "e",
 	}
@@ -32,13 +32,16 @@ func archiveProjectDir(t *testing.T) (string, *Project) {
 	}
 	p := &Project{
 		ID: "20260101-000000-aaaa", Name: "Sahne", Source: "/Users/someone/sahne.mp4", Duration: 10,
-		Video: "video.mp4", Preview: "preview.mp4", SourceDuration: 20, RangeEnd: 10, Analyzed: true, Channels: true,
+		Video: "video.mp4", Preview: "preview.mp4", SourceDuration: 20, RangeStart: 5, RangeEnd: 15, Analyzed: true, Channels: true,
 		Characters: []Character{{ID: "c1", Name: "Ali", Seconds: 3, Reference: "characters/c1.wav", Track: "tracks/c1.flac"}, {ID: "c2", Name: "Veli", Added: true}},
 		Lines: []Line{
 			{ID: "l1", CharacterID: "c1", Start: 0, End: 2, Text: "Merhaba dünya", TakeID: "t1"},
 			{ID: "l2", CharacterID: "c1", Start: 2, End: 4, Text: "İyi misin"},
 		},
-		Takes: []Take{{ID: "t1", LineID: "l1", TargetID: "c1", Raw: "takes/t1.wav"}},
+		Takes: []Take{
+			{ID: "t1", LineID: "l1", TargetID: "c1", Raw: "takes/t1.wav"},
+			{ID: "tfree", LineID: "", TargetID: "c1", Raw: "takes/tfree.wav"},
+		},
 	}
 	return dir, p
 }
@@ -109,12 +112,12 @@ func TestArchiveRoundTrip(t *testing.T) {
 		names[f.Name] = true
 	}
 	zr.Close()
-	for _, want := range []string{"voicecast.json", "project.json", "video.mp4", "audio.wav", "takes/t1.wav", "characters/c1.wav"} {
+	for _, want := range []string{"voicecast.json", "project.json", "video.mp4", "audio.wav", "vocals.wav", "background.wav", "takes/t1.wav", "takes/tfree.wav", "characters/c1.wav"} {
 		if !names[want] {
 			t.Errorf("%s missing from %v", want, names)
 		}
 	}
-	for _, skipped := range []string{"clips/c1-0-1000-1.wav", "tracks/cache/x.npy", "preview.wav", "export.wav"} {
+	for _, skipped := range []string{"source.wav", "preview.mp4", "clips/c1-0-1000-1.wav", "tracks/cache/x.npy", "preview.wav", "export.wav"} {
 		if names[skipped] {
 			t.Errorf("%s must not be packed", skipped)
 		}
@@ -128,10 +131,13 @@ func TestArchiveRoundTrip(t *testing.T) {
 	if got.ID == p.ID || !validID.MatchString(got.ID) {
 		t.Fatalf("a new id is needed: %q", got.ID)
 	}
-	if got.Source != "" {
-		t.Fatalf("the path of the original file must not travel: %q", got.Source)
+	if got.Source != "" || got.Preview != "" {
+		t.Fatalf("original source and uncut preview must not travel: source=%q preview=%q", got.Source, got.Preview)
 	}
-	if got.Name != "Sahne" || len(got.Characters) != 2 || len(got.Lines) != 2 || len(got.Takes) != 1 || got.Lines[0].TakeID != "t1" {
+	if got.SourceDuration != 10 || got.RangeStart != 0 || got.RangeEnd != 10 {
+		t.Fatalf("packed range must describe the cut scene [0, 10]: %+v", got)
+	}
+	if got.Name != "Sahne" || len(got.Characters) != 2 || len(got.Lines) != 2 || len(got.Takes) != 2 || got.Lines[0].TakeID != "t1" {
 		t.Fatalf("script changed: %+v", got)
 	}
 	loaded, err := s.load(got.ID)
@@ -162,7 +168,7 @@ func TestArchiveSummaryCountsText(t *testing.T) {
 	_, p := archiveProjectDir(t)
 	sum := summarize(p)
 	// "Merhaba dünya" 12 letters, "İyi misin" 8.
-	if sum.Lines != 2 || sum.Words != 4 || sum.Letters != 20 || sum.Takes != 1 || !sum.HasVideo {
+	if sum.Lines != 2 || sum.Words != 4 || sum.Letters != 20 || sum.Takes != 2 || !sum.HasVideo {
 		t.Fatalf("summary: %+v", sum)
 	}
 	if c := sum.Characters[0]; c.ID != "c1" || c.Lines != 2 || c.Letters != 20 {

@@ -147,7 +147,7 @@
     <Home onimport={openPath} />
   {:else if picking}
     <RangePick
-      src={media(app.project.preview || "source.wav")}
+      src={media(app.project.preview || app.project.video || (app.project.analyzed ? "audio.wav" : "source.wav"))}
       duration={app.project.sourceDuration || app.project.duration}
       initial={range ?? partOf(app.project)}
       onpick={(start, end) => {

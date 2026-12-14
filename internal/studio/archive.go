@@ -140,13 +140,14 @@ func summarize(p *Project) ArchiveSummary {
 	return out
 }
 
-// skipInArchive tells which project files are left out: they are rebuilt on
-// demand (previews, cut clips, engine caches) or are scratch files.
+// skipInArchive tells which project files are left out: full uncut source
+// copies (source.wav, preview.*), files rebuilt on demand (dub previews, cut
+// line clips, engine caches) and scratch files.
 func skipInArchive(rel string) bool {
 	switch {
-	case rel == archiveProject, rel == archiveManifest, rel == "preview.wav", rel == "export.wav":
+	case rel == archiveProject, rel == archiveManifest, rel == fullAudio, rel == "export.wav":
 		return true
-	case strings.HasPrefix(rel, "clips/"), strings.HasPrefix(rel, "tracks/cache/"):
+	case strings.HasPrefix(rel, "preview."), strings.HasPrefix(rel, "clips/"), strings.HasPrefix(rel, "tracks/cache/"):
 		return true
 	}
 	name := path.Base(rel)
@@ -164,9 +165,11 @@ func storedAsIs(rel string) bool {
 
 // writeArchive packs project dir into a zip at out.
 func writeArchive(dir string, p *Project, out string) (err error) {
-	// The imported file's location means nothing on another computer.
+	// The imported file's location and uncut source copies do not travel: only
+	// the analyzed scene range [0, Duration] is packed into the zip.
 	shared := *p
-	shared.Source, shared.Notice = "", ""
+	shared.Source, shared.Notice, shared.Preview = "", "", ""
+	shared.SourceDuration, shared.RangeStart, shared.RangeEnd = shared.Duration, 0, shared.Duration
 	shared.Models = backfillModels(dir, &shared)
 	projectJSON, err := json.MarshalIndent(&shared, "", "  ")
 	if err != nil {
@@ -185,7 +188,11 @@ func writeArchive(dir string, p *Project, out string) (err error) {
 		if err != nil {
 			return err
 		}
-		if rel = filepath.ToSlash(rel); !skipInArchive(rel) {
+		rel = filepath.ToSlash(rel)
+		if p.Preview != "" && p.Preview != p.Video && rel == p.Preview {
+			return nil
+		}
+		if !skipInArchive(rel) {
 			rels = append(rels, rel)
 		}
 		return nil
@@ -549,7 +556,7 @@ func checkProject(p *Project, files map[string]ArchiveFile) error {
 			return fmt.Errorf("kayıt kimliği geçersiz ya da tekrarlı: %q", t.ID)
 		}
 		takes[t.ID] = true
-		if !lines[t.LineID] {
+		if t.LineID != "" && !lines[t.LineID] {
 			return fmt.Errorf("%s kaydı olmayan bir repliğe bağlı: %q", t.ID, t.LineID)
 		}
 		if t.TargetID != "" && !chars[t.TargetID] {
