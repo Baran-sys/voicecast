@@ -6,6 +6,10 @@ A desktop dubbing studio for dubbing artists that runs locally, built with Go, [
 
 > **Interface language:** English by default. Pick **Türkçe** from the selector in the top bar to use the app in Turkish; the choice is remembered. The Turkish README is at [README.tr.md](README.tr.md).
 
+![The VoiceCast studio in the default English interface](docs/voicecast.png)
+
+*The studio in the default English interface. Pick **Türkçe** from the selector at the top right to switch the whole app to Turkish.*
+
 ## Features
 
 - **Range selection:** Analyzes only the part of the video or audio you choose.

@@ -6,6 +6,10 @@ Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3]
 
 > **Arayüz dili:** Varsayılan olarak İngilizce. Uygulamayı Türkçe kullanmak için üst çubuktaki seçiciden **Türkçe**'yi seçin; seçim hatırlanır. İngilizce README: [README.md](README.md).
 
+![VoiceCast stüdyosu, varsayılan İngilizce arayüz](docs/voicecast.png)
+
+*Stüdyo, varsayılan İngilizce arayüzle. Sağ üstteki seçiciden **Türkçe**'yi seçerek tüm uygulamayı Türkçe kullanabilirsiniz.*
+
 ## Özellikler
 
 - **Aralık seçimi:** Videonun veya sesin yalnızca seçtiğiniz bölümünü analiz eder.
