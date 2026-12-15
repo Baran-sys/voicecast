@@ -133,7 +133,7 @@
       </div>
       <label class="row dim" title={t("Lines without a take keep the original voice", "Kaydı olmayan repliklerde orijinal ses kalır")}>
         <input type="checkbox" bind:checked={player.keepOriginal} onchange={() => player.refresh()} />
-        {t("Original if missing", "Eksikte orijinal")}
+        {t("Keep original", "Eksikte orijinal")}
       </label>
       <CharacterExport kind="text" />
       <CharacterExport kind="audio" />
