@@ -7,6 +7,7 @@ the mix and each side goes to the channel whose voice it resembles.
 
 import hashlib
 import importlib.util
+import messages
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -193,7 +194,10 @@ def build_channels(project_dir, lines, wave16, embed, network, progress, model=S
     regions = overlaps(lines)
     warning = ""
     if any(len(who) > 2 for _, _, who in regions):
-        warning = "Üç veya daha fazla kişinin aynı anda konuştuğu yerler ayrılamadı."
+        warning = messages.msg(
+            "Places where three or more people speak at the same time could not be separated.",
+            "Üç veya daha fazla kişinin aynı anda konuştuğu yerler ayrılamadı.",
+        )
 
     # Close stretches of the same two people are separated together, so that a
     # voice cannot change sides between them.
@@ -222,7 +226,7 @@ def build_channels(project_dir, lines, wave16, embed, network, progress, model=S
     total = len(wave16) / RATE
     tag = hashlib.sha1(model.encode()).hexdigest()[:8]  # another model, other voices
     for index, (start, end, who) in enumerate(pairs):
-        progress("Aynı anda konuşulan yerler ayrılıyor", (index + 0.2) / len(pairs))
+        progress(messages.msg("Separating simultaneous speech", "Aynı anda konuşulan yerler ayrılıyor"), (index + 0.2) / len(pairs))
         a, b = max(0.0, start - CONTEXT), min(total, end + CONTEXT)
         stored = cache_dir / f"{tag}-{int(a * 1000)}-{int(b * 1000)}.npy"
         try:
@@ -233,7 +237,10 @@ def build_channels(project_dir, lines, wave16, embed, network, progress, model=S
                 np.save(stored, voices)
         except Exception as error:
             print(f"separation failed: {error}", file=sys.stderr)
-            warning = f"Aynı anda konuşulan yerler ayrılamadı: {error}"
+            warning = messages.msg(
+                f"Simultaneous speech could not be separated: {error}",
+                f"Aynı anda konuşulan yerler ayrılamadı: {error}",
+            )
             continue
 
         prints = [embed(torch.from_numpy(v.copy())) for v in voices]

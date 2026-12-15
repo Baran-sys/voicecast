@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import Waveform from "./Waveform.svelte";
   import { clock } from "./app.svelte";
+  import { t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // `at`: film time where this file begins; the picture then plays along.
@@ -21,11 +22,11 @@
 </script>
 
 <div class="player">
-  <button class="primary toggle" onclick={() => player.toggleClip(url, at)} aria-label={playing ? "Duraklat" : "Dinle"}>
+  <button class="primary toggle" onclick={() => player.toggleClip(url, at)} aria-label={playing ? t("Pause", "Duraklat") : t("Listen", "Dinle")}>
     <Icon name={playing ? "pause-fill" : "play-fill"} size={18} />
   </button>
   <div class="grow">
-    <button class="wave" onclick={seek} aria-label="Konuma atla">
+    <button class="wave" onclick={seek} aria-label={t("Jump to position", "Konuma atla")}>
       <Waveform {url} {color} height={52} bind:duration />
       {#if current && duration}
         <span class="head" style:left="{Math.min(100, (time / duration) * 100)}%"></span>

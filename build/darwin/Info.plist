@@ -12,7 +12,7 @@
         <key>CFBundleVersion</key>
             <string>0.1.0</string>
         <key>CFBundleGetInfoString</key>
-            <string>Dublaj stüdyosu</string>
+            <string>Dubbing studio</string>
         <key>CFBundleShortVersionString</key>
             <string>0.1.0</string>
         <key>CFBundleIconFile</key>
@@ -20,7 +20,7 @@
         <key>LSMinimumSystemVersion</key>
             <string>12.0.0</string>
         <key>NSMicrophoneUsageDescription</key>
-            <string>Dublaj kaydı almak için mikrofon kullanılır.</string>
+            <string>The microphone is used to record dubbing takes.</string>
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>

@@ -1,3 +1,5 @@
+import { t } from "./i18n.svelte";
+
 export type { LocalModel } from "../../bindings/voicecast/internal/studio";
 
 export function defaultThreshold(modelId: string): number {
@@ -9,13 +11,37 @@ export function defaultThreshold(modelId: string): number {
 }
 
 export const LANGUAGES = [
-  { id: "", label: "Otomatik algıla" },
-  { id: "tr", label: "Türkçe" },
-  { id: "en", label: "İngilizce" },
-  { id: "de", label: "Almanca" },
-  { id: "fr", label: "Fransızca" },
-  { id: "es", label: "İspanyolca" },
-  { id: "it", label: "İtalyanca" },
-  { id: "ja", label: "Japonca" },
-  { id: "ko", label: "Korece" },
+  { id: "" },
+  { id: "tr" },
+  { id: "en" },
+  { id: "de" },
+  { id: "fr" },
+  { id: "es" },
+  { id: "it" },
+  { id: "ja" },
+  { id: "ko" },
 ];
+
+/** The display name of a language id; called while rendering so it follows the locale. */
+export function languageLabel(id: string): string {
+  switch (id) {
+    case "tr":
+      return t("Turkish", "Türkçe");
+    case "en":
+      return t("English", "İngilizce");
+    case "de":
+      return t("German", "Almanca");
+    case "fr":
+      return t("French", "Fransızca");
+    case "es":
+      return t("Spanish", "İspanyolca");
+    case "it":
+      return t("Italian", "İtalyanca");
+    case "ja":
+      return t("Japanese", "Japonca");
+    case "ko":
+      return t("Korean", "Korece");
+    default:
+      return t("Detect automatically", "Otomatik algıla");
+  }
+}

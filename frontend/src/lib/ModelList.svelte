@@ -1,6 +1,7 @@
 <script lang="ts">
   // Pick one of the models found on disk.
   import type { LocalModel } from "./models";
+  import { t } from "./i18n.svelte";
 
   let {
     models,
@@ -29,13 +30,13 @@
     <label class="on">
       <input type="radio" {name} value={value} checked />
       <span class="grow">
-        <strong class="warn">Seçili model diskte yok</strong>
+        <strong class="warn">{t("The selected model is not on disk", "Seçili model diskte yok")}</strong>
         <span class="dim ellipsis">{value}</span>
       </span>
     </label>
   {/if}
   {#if !models.length && !missing}
-    <p class="dim">Bu işe uygun indirilmiş model bulunamadı.</p>
+    <p class="dim">{t("No downloaded model suits this task.", "Bu işe uygun indirilmiş model bulunamadı.")}</p>
   {/if}
 </div>
 

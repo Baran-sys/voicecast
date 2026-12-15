@@ -3,6 +3,7 @@
   import type { Summary } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import { Service, app, asProject, clock, errorText, exportProject, notify, run } from "./app.svelte";
+  import { plural, t } from "./i18n.svelte";
 
   let { onimport }: { onimport: (path: string) => void } = $props();
 
@@ -29,7 +30,7 @@
   }
 
   async function open(id: string) {
-    const project = await run("Proje açılıyor", () => Service.OpenProject(id));
+    const project = await run(t("Opening project", "Proje açılıyor"), () => Service.OpenProject(id));
     if (!project) return;
     app.project = asProject(project);
     if (project.notice) notify(project.notice, true);
@@ -37,14 +38,14 @@
 
   async function remove(id: string) {
     deleting = "";
-    await run("Proje siliniyor", () => Service.DeleteProject(id));
+    await run(t("Deleting project", "Proje siliniyor"), () => Service.DeleteProject(id));
     load();
   }
 </script>
 
 <div class="home">
   <div class="inner">
-    <h1>Hangi sahneyi seslendireceksiniz?</h1>
+    <h1>{t("Which scene will you voice?", "Hangi sahneyi seslendireceksiniz?")}</h1>
 
     {#each app.problems as problem}
       <p class="problem row"><Icon name="warning-circle" />{problem}</p>
@@ -52,28 +53,40 @@
 
     <button class="drop" data-file-drop-target onclick={pick}>
       <Icon name="film-strip" size={40} />
-      <strong>Video, ses dosyası ya da proje zip'i bırakın</strong>
-      <span class="dim">ya da seçmek için tıklayın: mp4, mov, mkv, wav, mp3, zip (dışa aktarılmış proje)</span>
+      <strong>{t("Drop a video, an audio file or a project zip", "Video, ses dosyası ya da proje zip'i bırakın")}</strong>
+      <span class="dim">{t(
+        "or click to choose: mp4, mov, mkv, wav, mp3, zip (an exported project)",
+        "ya da seçmek için tıklayın: mp4, mov, mkv, wav, mp3, zip (dışa aktarılmış proje)",
+      )}</span>
     </button>
 
     {#if projects.length}
-      <h2>Projeler</h2>
+      <h2>{t("Projects", "Projeler")}</h2>
       <ul>
         {#each projects as p (p.id)}
           <li class="row">
             <button class="quiet grow open" onclick={() => open(p.id)}>
               <Icon name={p.hasVideo ? "file-video" : "file-audio"} size={20} />
               <span class="grow ellipsis name">{p.name}</span>
-              <span class="dim num">{p.characters ? `${p.characters} karakter, ` : ""}{clock(p.duration)}</span>
+              <span class="dim num"
+                >{p.characters ? `${p.characters} ${plural(p.characters, "character", "characters", "karakter")}, ` : ""}{clock(p.duration)}</span
+              >
             </button>
-            <button class="quiet icon" onclick={() => exportProject(p.id)} title="Zip olarak paketle" aria-label="Projeyi zip olarak paketle">
+            <button
+              class="quiet icon"
+              onclick={() => exportProject(p.id)}
+              title={t("Pack as zip", "Zip olarak paketle")}
+              aria-label={t("Pack the project as a zip", "Projeyi zip olarak paketle")}
+            >
               <Icon name="file-zip" />
             </button>
             {#if deleting === p.id}
-              <button class="danger" onclick={() => remove(p.id)}>Kayıtlarla birlikte sil</button>
-              <button class="quiet icon" onclick={() => (deleting = "")} aria-label="Vazgeç"><Icon name="x" /></button>
+              <button class="danger" onclick={() => remove(p.id)}>{t("Delete with recordings", "Kayıtlarla birlikte sil")}</button>
+              <button class="quiet icon" onclick={() => (deleting = "")} aria-label={t("Cancel", "Vazgeç")}><Icon name="x" /></button>
             {:else}
-              <button class="quiet icon" onclick={() => (deleting = p.id)} aria-label="Projeyi sil"><Icon name="trash" /></button>
+              <button class="quiet icon" onclick={() => (deleting = p.id)} aria-label={t("Delete project", "Projeyi sil")}
+                ><Icon name="trash" /></button
+              >
             {/if}
           </li>
         {/each}

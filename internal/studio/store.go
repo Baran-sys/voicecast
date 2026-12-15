@@ -166,10 +166,10 @@ func (p *Project) addedCharacter() string {
 // speaks must be emptied first, by moving its lines to another character.
 func (p *Project) removeCharacter(id string) error {
 	if p.character(id) == nil {
-		return errors.New("karakter bulunamadı")
+		return errors.New(msg("character not found", "karakter bulunamadı"))
 	}
 	if p.lineCount(id) > 0 {
-		return errors.New("bu karakterin replikleri var; önce hepsini başka bir karaktere taşıyın")
+		return errors.New(msg("this character still has lines; move them all to another character first", "bu karakterin replikleri var; önce hepsini başka bir karaktere taşıyın"))
 	}
 	p.Characters = slices.DeleteFunc(p.Characters, func(c Character) bool { return c.ID == id })
 	// A recording must not point at a character that is gone.
@@ -213,7 +213,7 @@ func newID() string {
 
 func (s *store) dir(id string) (string, error) {
 	if !validID.MatchString(id) {
-		return "", errors.New("geçersiz proje kimliği")
+		return "", errors.New(msg("invalid project id", "geçersiz proje kimliği"))
 	}
 	return filepath.Join(s.root, id), nil
 }
@@ -225,11 +225,11 @@ func (s *store) load(id string) (*Project, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "project.json"))
 	if err != nil {
-		return nil, fmt.Errorf("proje okunamadı: %w", err)
+		return nil, fmt.Errorf(msg("project could not be read: %w", "proje okunamadı: %w"), err)
 	}
 	p := &Project{}
 	if err := json.Unmarshal(data, p); err != nil {
-		return nil, fmt.Errorf("proje dosyası bozuk: %w", err)
+		return nil, fmt.Errorf(msg("project file is corrupt: %w", "proje dosyası bozuk: %w"), err)
 	}
 	return p, nil
 }

@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import Waveform from "./Waveform.svelte";
   import { clock } from "./app.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     src,
@@ -237,9 +238,10 @@
 <div class="picker">
   <div class="column">
     <header>
-      <h1>Hangi aralığı analiz edeceksiniz?</h1>
+      <h1>{t("Which range will you analyze?", "Hangi aralığı analiz edeceksiniz?")}</h1>
       <p class="dim">
-        Aralık seçmezseniz dosyanın tamamı analiz edilir. Dosya uzunluğu <span class="num">{clock(total)}</span>.
+        {t("If you do not choose a range, the whole file is analyzed.", "Aralık seçmezseniz dosyanın tamamı analiz edilir.")}
+        {t("File length", "Dosya uzunluğu")} <span class="num">{clock(total)}</span>.
       </p>
     </header>
 
@@ -264,25 +266,25 @@
     </div>
 
     <div class="row">
-      <button class="icon primary" onclick={toggle} aria-label={playing ? "Duraklat" : "Oynat"}>
+      <button class="icon primary" onclick={toggle} aria-label={playing ? t("Pause", "Duraklat") : t("Play", "Oynat")}>
         <Icon name={playing ? "pause-fill" : "play-fill"} />
       </button>
-      <button class="quiet" onclick={listenRange} disabled={!ready} title="Seçilen aralığı baştan sona dinlet">
-        <Icon name="headphones" />Aralığı dinlet
+      <button class="quiet" onclick={listenRange} disabled={!ready} title={t("Play the selected range from start to end", "Seçilen aralığı baştan sona dinlet")}>
+        <Icon name="headphones" />{t("Listen to range", "Aralığı dinlet")}
       </button>
-      <button class="quiet" onclick={selectAll} disabled={!ready}>Tümünü seç</button>
+      <button class="quiet" onclick={selectAll} disabled={!ready}>{t("Select all", "Tümünü seç")}</button>
       <span class="num readout">{clock(time)} / {clock(total)}</span>
     </div>
 
     <div class="bar" bind:this={bar}>
-      <button class="track" onclick={seekTrack} aria-label="Dosyada başka bir yere git"></button>
+      <button class="track" onclick={seekTrack} aria-label={t("Seek to another point in the file", "Dosyada başka bir yere git")}></button>
       <div class="picked" aria-hidden="true" style:left="{percent(start)}%" style:width="{percent(span)}%"></div>
       <div class="head" aria-hidden="true" style:left="{percent(time)}%"></div>
       <button
         class="handle"
         style:left="{percent(start)}%"
         role="slider"
-        aria-label="Başlangıç"
+        aria-label={t("Start", "Başlangıç")}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={start}
@@ -297,7 +299,7 @@
         class="handle"
         style:left="{percent(end)}%"
         role="slider"
-        aria-label="Bitiş"
+        aria-label={t("End", "Bitiş")}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={end}
@@ -311,7 +313,7 @@
     </div>
 
     <div class="row fields">
-      <label for="range-start">Başlangıç</label>
+      <label for="range-start">{t("Start", "Başlangıç")}</label>
       <input
         id="range-start"
         class="field"
@@ -324,7 +326,7 @@
         onblur={() => commit("start")}
         onkeydown={commitKey}
       />
-      <label for="range-end">Bitiş</label>
+      <label for="range-end">{t("End", "Bitiş")}</label>
       <input
         id="range-end"
         class="field"
@@ -337,19 +339,23 @@
         onblur={() => commit("end")}
         onkeydown={commitKey}
       />
-      <button class="quiet" onclick={() => setStart(time)} disabled={time >= end - MIN}>Başlangıç = imleç</button>
-      <button class="quiet" onclick={() => setEnd(time)} disabled={time <= start + MIN}>Bitiş = imleç</button>
+      <button class="quiet" onclick={() => setStart(time)} disabled={time >= end - MIN}
+        >{t("Start = playhead", "Başlangıç = imleç")}</button
+      >
+      <button class="quiet" onclick={() => setEnd(time)} disabled={time <= start + MIN}
+        >{t("End = playhead", "Bitiş = imleç")}</button
+      >
     </div>
 
     <div class="row footer">
       {#if oncancel}
-        <button class="quiet" onclick={oncancel}>Vazgeç</button>
+        <button class="quiet" onclick={oncancel}>{t("Cancel", "Vazgeç")}</button>
       {/if}
       <div class="grow"></div>
-      <span class="dim num length">{clock(span)} uzunluğunda aralık</span>
-      <button onclick={() => onpick(0, total)} disabled={!ready}>Tüm dosyayı analiz et</button>
+      <span class="dim num length">{t(`Range of ${clock(span)}`, `${clock(span)} uzunluğunda aralık`)}</span>
+      <button onclick={() => onpick(0, total)} disabled={!ready}>{t("Analyze the whole file", "Tüm dosyayı analiz et")}</button>
       <button class="primary" onclick={() => onpick(start, end)} disabled={!ready}>
-        <Icon name="waveform" />Bu aralığı analiz et
+        <Icon name="waveform" />{t("Analyze this range", "Bu aralığı analiz et")}
       </button>
     </div>
   </div>

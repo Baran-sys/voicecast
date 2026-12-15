@@ -208,7 +208,7 @@ func writeArchive(dir string, p *Project, out string) (err error) {
 		have[rel] = ArchiveFile{}
 	}
 	if err := checkProject(&shared, have); err != nil {
-		return fmt.Errorf("proje paketlenemez: %w", err)
+		return fmt.Errorf(msg("project could not be packed: %w", "proje paketlenemez: %w"), err)
 	}
 
 	tmp := out + ".tmp"
@@ -232,7 +232,7 @@ func writeArchive(dir string, p *Project, out string) (err error) {
 	for _, rel := range rels {
 		entry, err := addArchiveFile(zw, filepath.Join(dir, filepath.FromSlash(rel)), rel)
 		if err != nil {
-			return fmt.Errorf("%s pakete eklenemedi: %w", rel, err)
+			return fmt.Errorf(msg("%s could not be added to the package: %w", "%s pakete eklenemedi: %w"), rel, err)
 		}
 		manifest.Files = append(manifest.Files, entry)
 	}
@@ -298,7 +298,11 @@ func addArchiveFile(zw *zip.Writer, full, rel string) (ArchiveFile, error) {
 
 // badArchive wraps every complaint about the contents of a zip.
 func badArchive(format string, args ...any) error {
-	return fmt.Errorf("proje paketi geçersiz: "+format, args...)
+	text := msg("invalid project package: ", "proje paketi geçersiz: ") + format
+	if len(args) == 0 {
+		return errors.New(text)
+	}
+	return fmt.Errorf(text, args...)
 }
 
 // readArchive checks a project zip completely and unpacks it into dst, which
@@ -309,14 +313,14 @@ func readArchive(src, dst string) (*Project, *ArchiveManifest, error) {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
 		if errors.Is(err, zip.ErrFormat) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-			return nil, nil, errors.New("bu dosya geçerli bir zip değil ya da bozuk")
+			return nil, nil, errors.New(msg("this file is not a valid zip or is corrupt", "bu dosya geçerli bir zip değil ya da bozuk"))
 		}
-		return nil, nil, fmt.Errorf("zip açılamadı: %w", err)
+		return nil, nil, fmt.Errorf(msg("zip could not be opened: %w", "zip açılamadı: %w"), err)
 	}
 	defer zr.Close()
 
 	if len(zr.File) > maxArchiveFiles {
-		return nil, nil, badArchive("çok fazla dosya var (%d)", len(zr.File))
+		return nil, nil, badArchive(msg("too many files (%d)", "çok fazla dosya var (%d)"), len(zr.File))
 	}
 	entries := map[string]*zip.File{}
 	var total uint64
@@ -326,69 +330,69 @@ func readArchive(src, dst string) (*Project, *ArchiveManifest, error) {
 			continue // folders are made as needed
 		}
 		if !utf8.ValidString(name) || strings.Contains(name, "\\") || !filepath.IsLocal(name) || path.Clean(name) != name {
-			return nil, nil, badArchive("güvensiz dosya adı: %q", name)
+			return nil, nil, badArchive(msg("unsafe file name: %q", "güvensiz dosya adı: %q"), name)
 		}
 		if !f.Mode().IsRegular() {
-			return nil, nil, badArchive("%s sıradan bir dosya değil", name)
+			return nil, nil, badArchive(msg("%s is not a regular file", "%s sıradan bir dosya değil"), name)
 		}
 		if _, dup := entries[name]; dup {
-			return nil, nil, badArchive("%s paketin içinde birden çok kez var", name)
+			return nil, nil, badArchive(msg("%s appears more than once in the package", "%s paketin içinde birden çok kez var"), name)
 		}
 		total += f.UncompressedSize64
 		if total > maxArchiveBytes {
-			return nil, nil, badArchive("açılmış boyutu sınırı aşıyor")
+			return nil, nil, badArchive(msg("unpacked size exceeds the limit", "açılmış boyutu sınırı aşıyor"))
 		}
 		entries[name] = f
 	}
 
 	manifestFile := entries[archiveManifest]
 	if manifestFile == nil {
-		return nil, nil, errors.New("bu bir VoiceCast proje paketi değil (voicecast.json yok)")
+		return nil, nil, errors.New(msg("this is not a VoiceCast project package (voicecast.json is missing)", "bu bir VoiceCast proje paketi değil (voicecast.json yok)"))
 	}
 	if manifestFile.UncompressedSize64 > maxManifestSize {
-		return nil, nil, badArchive("voicecast.json çok büyük")
+		return nil, nil, badArchive(msg("voicecast.json is too large", "voicecast.json çok büyük"))
 	}
 	manifestData, err := readEntry(manifestFile, maxManifestSize)
 	if err != nil {
-		return nil, nil, badArchive("voicecast.json okunamadı: %v", err)
+		return nil, nil, badArchive(msg("voicecast.json could not be read: %v", "voicecast.json okunamadı: %v"), err)
 	}
 	manifest := &ArchiveManifest{}
 	if err := json.Unmarshal(manifestData, manifest); err != nil {
-		return nil, nil, badArchive("voicecast.json bozuk: %v", err)
+		return nil, nil, badArchive(msg("voicecast.json is corrupt: %v", "voicecast.json bozuk: %v"), err)
 	}
 	if manifest.Format != archiveFormat {
-		return nil, nil, errors.New("bu bir VoiceCast proje paketi değil (biçim tanınmadı)")
+		return nil, nil, errors.New(msg("this is not a VoiceCast project package (unrecognized format)", "bu bir VoiceCast proje paketi değil (biçim tanınmadı)"))
 	}
 	if manifest.Version < 1 || manifest.Version > archiveVersion {
-		return nil, nil, fmt.Errorf("paket sürümü %d; bu uygulama en çok %d sürümünü açar. Uygulamayı güncelleyin", manifest.Version, archiveVersion)
+		return nil, nil, fmt.Errorf(msg("package version %d; this app opens version %d at most. Update the app", "paket sürümü %d; bu uygulama en çok %d sürümünü açar. Uygulamayı güncelleyin"), manifest.Version, archiveVersion)
 	}
 
 	// The manifest must name every file, and the zip must hold every one of them.
 	listed := map[string]ArchiveFile{}
 	for _, f := range manifest.Files {
 		if !filepath.IsLocal(f.Path) || path.Clean(f.Path) != f.Path || strings.Contains(f.Path, "\\") {
-			return nil, nil, badArchive("listede güvensiz dosya adı: %q", f.Path)
+			return nil, nil, badArchive(msg("unsafe file name in the list: %q", "listede güvensiz dosya adı: %q"), f.Path)
 		}
 		if _, dup := listed[f.Path]; dup {
-			return nil, nil, badArchive("%s listede birden çok kez var", f.Path)
+			return nil, nil, badArchive(msg("%s appears more than once in the list", "%s listede birden çok kez var"), f.Path)
 		}
 		if f.Path == archiveManifest {
-			return nil, nil, badArchive("listede voicecast.json olmamalı")
+			return nil, nil, badArchive(msg("voicecast.json must not be in the list", "listede voicecast.json olmamalı"))
 		}
 		listed[f.Path] = f
 	}
 	for name := range entries {
 		if _, ok := listed[name]; !ok && name != archiveManifest {
-			return nil, nil, badArchive("%s listede yok", name)
+			return nil, nil, badArchive(msg("%s is not in the list", "%s listede yok"), name)
 		}
 	}
 	for name := range listed {
 		if entries[name] == nil {
-			return nil, nil, badArchive("%s pakette eksik", name)
+			return nil, nil, badArchive(msg("%s is missing from the package", "%s pakette eksik"), name)
 		}
 	}
 	if _, ok := listed[archiveProject]; !ok {
-		return nil, nil, badArchive("project.json yok")
+		return nil, nil, badArchive(msg("project.json is missing", "project.json yok"))
 	}
 
 	for _, name := range sortedKeys(listed) {
@@ -404,7 +408,7 @@ func readArchive(src, dst string) (*Project, *ArchiveManifest, error) {
 	}
 	p := &Project{}
 	if err := json.Unmarshal(data, p); err != nil {
-		return nil, nil, badArchive("project.json bozuk: %v", err)
+		return nil, nil, badArchive(msg("project.json is corrupt: %v", "project.json bozuk: %v"), err)
 	}
 	if err := checkProject(p, listed); err != nil {
 		return nil, nil, badArchive("%v", err)
@@ -433,7 +437,7 @@ func readEntry(f *zip.File, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, errors.New("beklenenden büyük")
+		return nil, errors.New(msg("larger than expected", "beklenenden büyük"))
 	}
 	return data, nil
 }
@@ -441,7 +445,7 @@ func readEntry(f *zip.File, limit int64) ([]byte, error) {
 // unpackEntry writes one file and verifies its size and checksum on the way.
 func unpackEntry(f *zip.File, to string, want ArchiveFile) error {
 	if want.Size < 0 || int64(f.UncompressedSize64) != want.Size {
-		return errors.New("boyut listedekiyle uyuşmuyor")
+		return errors.New(msg("size does not match the list", "boyut listedekiyle uyuşmuyor"))
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
@@ -462,13 +466,13 @@ func unpackEntry(f *zip.File, to string, want ArchiveFile) error {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("okunamadı, dosya bozuk: %w", err)
+		return fmt.Errorf(msg("could not be read, the file is corrupt: %w", "okunamadı, dosya bozuk: %w"), err)
 	}
 	if n != want.Size {
-		return errors.New("boyut listedekiyle uyuşmuyor")
+		return errors.New(msg("size does not match the list", "boyut listedekiyle uyuşmuyor"))
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != strings.ToLower(want.SHA256) {
-		return errors.New("içerik bozuk (sağlama toplamı tutmuyor)")
+		return errors.New(msg("content is corrupt (checksum does not match)", "içerik bozuk (sağlama toplamı tutmuyor)"))
 	}
 	return nil
 }
@@ -477,10 +481,10 @@ func unpackEntry(f *zip.File, to string, want ArchiveFile) error {
 // to came with the archive.
 func checkProject(p *Project, files map[string]ArchiveFile) error {
 	if strings.TrimSpace(p.Name) == "" {
-		return errors.New("projenin adı yok")
+		return errors.New(msg("the project has no name", "projenin adı yok"))
 	}
 	if !p.Analyzed {
-		return errors.New("proje analiz edilmemiş; yalnız analizi biten sahneler paketlenir")
+		return errors.New(msg("the project is not analyzed; only analyzed scenes can be packed", "proje analiz edilmemiş; yalnız analizi biten sahneler paketlenir"))
 	}
 	finite := func(vs ...float64) bool {
 		for _, v := range vs {
@@ -491,35 +495,35 @@ func checkProject(p *Project, files map[string]ArchiveFile) error {
 		return true
 	}
 	if !finite(p.Duration, p.SourceDuration, p.RangeStart, p.RangeEnd) {
-		return errors.New("süre bilgileri geçersiz")
+		return errors.New(msg("duration values are invalid", "süre bilgileri geçersiz"))
 	}
 	has := func(label, name string) error {
 		if name == "" {
 			return nil
 		}
 		if !filepath.IsLocal(name) || path.Clean(name) != name {
-			return fmt.Errorf("%s için güvensiz yol: %q", label, name)
+			return fmt.Errorf(msg("unsafe path for %s: %q", "%s için güvensiz yol: %q"), label, name)
 		}
 		if _, ok := files[name]; !ok {
-			return fmt.Errorf("%s dosyası pakette yok: %s", label, name)
+			return fmt.Errorf(msg("file for %s is not in the package: %s", "%s dosyası pakette yok: %s"), label, name)
 		}
 		return nil
 	}
 	if p.Video == "" && p.Preview == "" {
 		if _, ok := files[fullAudio]; !ok {
 			if _, ok := files["audio.wav"]; !ok {
-				return errors.New("pakette video ya da ses yok")
+				return errors.New(msg("the package has no video or audio", "pakette video ya da ses yok"))
 			}
 		}
 	}
-	for label, name := range map[string]string{"video": p.Video, "önizleme videosu": p.Preview} {
+	for label, name := range map[string]string{"video": p.Video, msg("preview video", "önizleme videosu"): p.Preview} {
 		if err := has(label, name); err != nil {
 			return err
 		}
 	}
 	// The audio the engine reads, and the voices of the dub, are needed once the scene is analyzed.
 	for _, name := range []string{"audio.wav", "vocals.wav", "background.wav"} {
-		if err := has("ses", name); err != nil {
+		if err := has(msg("audio", "ses"), name); err != nil {
 			return err
 		}
 	}
@@ -527,42 +531,42 @@ func checkProject(p *Project, files map[string]ArchiveFile) error {
 	chars := map[string]bool{}
 	for _, c := range p.Characters {
 		if c.ID == "" || chars[c.ID] {
-			return fmt.Errorf("karakter kimliği geçersiz ya da tekrarlı: %q", c.ID)
+			return fmt.Errorf(msg("character id is invalid or duplicated: %q", "karakter kimliği geçersiz ya da tekrarlı: %q"), c.ID)
 		}
 		chars[c.ID] = true
-		if err := has("karakter örneği", c.Reference); err != nil {
+		if err := has(msg("character reference", "karakter örneği"), c.Reference); err != nil {
 			return err
 		}
-		if err := has("karakter ses kanalı", c.Track); err != nil {
+		if err := has(msg("character voice channel", "karakter ses kanalı"), c.Track); err != nil {
 			return err
 		}
 	}
 	lines := map[string]bool{}
 	for _, l := range p.Lines {
 		if l.ID == "" || lines[l.ID] {
-			return fmt.Errorf("replik kimliği geçersiz ya da tekrarlı: %q", l.ID)
+			return fmt.Errorf(msg("line id is invalid or duplicated: %q", "replik kimliği geçersiz ya da tekrarlı: %q"), l.ID)
 		}
 		lines[l.ID] = true
 		if !chars[l.CharacterID] {
-			return fmt.Errorf("%s repliği olmayan bir karaktere bağlı: %q", l.ID, l.CharacterID)
+			return fmt.Errorf(msg("line %s is attached to a character that does not exist: %q", "%s repliği olmayan bir karaktere bağlı: %q"), l.ID, l.CharacterID)
 		}
 		if !finite(l.Start, l.End) || l.End < l.Start {
-			return fmt.Errorf("%s repliğinin aralığı geçersiz", l.ID)
+			return fmt.Errorf(msg("line %s has an invalid range", "%s repliğinin aralığı geçersiz"), l.ID)
 		}
 	}
 	takes := map[string]bool{}
 	for _, t := range p.Takes {
 		if t.ID == "" || takes[t.ID] {
-			return fmt.Errorf("kayıt kimliği geçersiz ya da tekrarlı: %q", t.ID)
+			return fmt.Errorf(msg("take id is invalid or duplicated: %q", "kayıt kimliği geçersiz ya da tekrarlı: %q"), t.ID)
 		}
 		takes[t.ID] = true
 		if t.LineID != "" && !lines[t.LineID] {
-			return fmt.Errorf("%s kaydı olmayan bir repliğe bağlı: %q", t.ID, t.LineID)
+			return fmt.Errorf(msg("take %s is attached to a line that does not exist: %q", "%s kaydı olmayan bir repliğe bağlı: %q"), t.ID, t.LineID)
 		}
 		if t.TargetID != "" && !chars[t.TargetID] {
-			return fmt.Errorf("%s kaydı olmayan bir karaktere bağlı: %q", t.ID, t.TargetID)
+			return fmt.Errorf(msg("take %s is attached to a character that does not exist: %q", "%s kaydı olmayan bir karaktere bağlı: %q"), t.ID, t.TargetID)
 		}
-		for label, name := range map[string]string{"kayıt": t.Raw, "dönüştürülmüş kayıt": t.Converted, "işlenmiş kayıt": t.Rendered} {
+		for label, name := range map[string]string{msg("take", "kayıt"): t.Raw, msg("converted take", "dönüştürülmüş kayıt"): t.Converted, msg("rendered take", "işlenmiş kayıt"): t.Rendered} {
 			if err := has(label, name); err != nil {
 				return err
 			}
@@ -570,7 +574,7 @@ func checkProject(p *Project, files map[string]ArchiveFile) error {
 	}
 	for _, l := range p.Lines {
 		if l.TakeID != "" && !takes[l.TakeID] {
-			return fmt.Errorf("%s repliği olmayan bir kayda bağlı: %q", l.ID, l.TakeID)
+			return fmt.Errorf(msg("line %s is attached to a take that does not exist: %q", "%s repliği olmayan bir kayda bağlı: %q"), l.ID, l.TakeID)
 		}
 	}
 	return nil

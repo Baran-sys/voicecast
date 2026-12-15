@@ -114,12 +114,12 @@ func (s *Service) report(stage string, pct float64) {
 func (s *Service) Status() Status {
 	status := Status{MediaBase: s.mediaBase, Problems: []string{}}
 	if findTool("ffmpeg") == "" || findTool("ffprobe") == "" {
-		status.Problems = append(status.Problems, "ffmpeg bulunamadı. Terminalde: brew install ffmpeg")
+		status.Problems = append(status.Problems, msg("ffmpeg not found. In a terminal: brew install ffmpeg", "ffmpeg bulunamadı. Terminalde: brew install ffmpeg"))
 	}
 	if s.home == "" {
-		status.Problems = append(status.Problems, "Ses motoru klasörü bulunamadı. VOICECAST_HOME değişkenini proje klasörüne ayarlayın.")
+		status.Problems = append(status.Problems, msg("Audio engine folder not found. Set the VOICECAST_HOME variable to the project folder.", "Ses motoru klasörü bulunamadı. VOICECAST_HOME değişkenini proje klasörüne ayarlayın."))
 	} else if _, err := os.Stat(s.engine.python); err != nil {
-		status.Problems = append(status.Problems, "Python ortamı (.venv) yok. README'deki kurulum adımlarını çalıştırın.")
+		status.Problems = append(status.Problems, msg("Python environment (.venv) missing. Run the setup steps in the README.", "Python ortamı (.venv) yok. README'deki kurulum adımlarını çalıştırın."))
 	}
 	return status
 }
@@ -135,6 +135,9 @@ func (s *Service) SaveSettings(settings Settings) (Settings, error) {
 // DefaultSettings returns the recommended values.
 func (s *Service) DefaultSettings() Settings { return defaultSettings() }
 
+// SetUILanguage chooses the language the backend writes its messages in.
+func (s *Service) SetUILanguage(language string) { setUILanguage(language) }
+
 // LocalModels lists the models found on this computer.
 func (s *Service) LocalModels() []LocalModel {
 	return localModels(s.home, huggingFaceCache(), s.Settings().ModelFolders)
@@ -144,14 +147,14 @@ func (s *Service) LocalModels() []LocalModel {
 // returns the folder, or an empty string when the dialog is cancelled.
 func (s *Service) AddModelFolder() (string, error) {
 	folder, err := application.Get().Dialog.OpenFile().
-		SetTitle("Model klasörünü seçin").
+		SetTitle(msg("Choose a model folder", "Model klasörünü seçin")).
 		CanChooseDirectories(true).CanChooseFiles(false).ShowHiddenFiles(true).
 		PromptForSingleSelection()
 	if err != nil || folder == "" {
 		return "", err
 	}
 	if len(folderModels(folder)) == 0 {
-		return "", errors.New("bu klasörde kullanılabilir bir model yok (faster-whisper, Transformers Whisper, pyannote, SpeechBrain, ONNX ses izi veya MossFormer2 biçimi gerekir)")
+		return "", errors.New(msg("no usable model in this folder (a faster-whisper, Transformers Whisper, pyannote, SpeechBrain, ONNX voice print or MossFormer2 format is required)", "bu klasörde kullanılabilir bir model yok (faster-whisper, Transformers Whisper, pyannote, SpeechBrain, ONNX ses izi veya MossFormer2 biçimi gerekir)"))
 	}
 	settings := s.Settings()
 	if !slices.Contains(settings.ModelFolders, folder) {
@@ -188,8 +191,8 @@ func (s *Service) DeleteProject(id string) error {
 // PickMedia shows the file dialog. It returns an empty string when cancelled.
 func (s *Service) PickMedia() (string, error) {
 	return application.Get().Dialog.OpenFile().
-		SetTitle("Video veya ses dosyası seçin").
-		AddFilter("Video, ses ve proje paketi", "*.mp4;*.mov;*.m4v;*.mkv;*.avi;*.webm;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.zip").
+		SetTitle(msg("Choose a video or audio file", "Video veya ses dosyası seçin")).
+		AddFilter(msg("Video, audio and project package", "Video, ses ve proje paketi"), "*.mp4;*.mov;*.m4v;*.mkv;*.avi;*.webm;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.zip").
 		PromptForSingleSelection()
 }
 
@@ -197,7 +200,7 @@ func (s *Service) PickMedia() (string, error) {
 // The whole archive is checked first; a damaged or foreign zip is refused with
 // the reason and leaves nothing behind.
 func (s *Service) ImportProject(path string) (*Project, error) {
-	s.report("Proje paketi açılıyor", 0.1)
+	s.report(msg("Opening project package", "Proje paketi açılıyor"), 0.1)
 	s.store.mu.Lock()
 	p, err := s.store.importArchive(path)
 	s.store.mu.Unlock()
@@ -253,7 +256,7 @@ func formatModelName(id string) string {
 		if idx := strings.LastIndex(clean, "/"); idx >= 0 && idx+1 < len(clean) {
 			base = clean[idx+1:]
 		}
-		return fmt.Sprintf("%s [yerel klasör: %s]", base, id)
+		return fmt.Sprintf(msg("%s [local folder: %s]", "%s [yerel klasör: %s]"), base, id)
 	}
 	return id
 }
@@ -277,10 +280,10 @@ func (s *Service) prepareOpenedProject(id string) (*Project, error) {
 		id    string
 		kind  string
 	}{
-		{"transkript", models.Transcribe, kindTranscribe},
-		{"ses izi", models.Embedding, kindVoiceprint},
-		{"çakışma ayırma", models.Separator, kindSeparator},
-		{"ayırma hattı", models.Pipeline, kindPipeline},
+		{msg("transcript", "transkript"), models.Transcribe, kindTranscribe},
+		{msg("voice print", "ses izi"), models.Embedding, kindVoiceprint},
+		{msg("overlap separation", "çakışma ayırma"), models.Separator, kindSeparator},
+		{msg("diarization pipeline", "ayırma hattı"), models.Pipeline, kindPipeline},
 	}
 	var missing []string
 	for _, c := range checks {
@@ -291,7 +294,7 @@ func (s *Service) prepareOpenedProject(id string) (*Project, error) {
 
 	var notices []string
 	if len(missing) > 0 {
-		notices = append(notices, "Bu projede kullanılan model bilgisayarınızda yüklü değil ("+strings.Join(missing, "; ")+").")
+		notices = append(notices, fmt.Sprintf(msg("A model this project uses is not installed on your computer (%s).", "Bu projede kullanılan model bilgisayarınızda yüklü değil (%s)."), strings.Join(missing, "; ")))
 	}
 
 	if models.Embedding != "" && !isModelInstalled(models.Embedding, kindVoiceprint, installed) {
@@ -305,18 +308,18 @@ func (s *Service) prepareOpenedProject(id string) (*Project, error) {
 		})
 		switch {
 		case fallback == "":
-			notices = append(notices, "Bilgisayarınızda yüklü ses izi modeli bulunamadı; ses benzerliği için Ayarlar'dan model ekleyin.")
+			notices = append(notices, msg("No voice print model is installed on your computer; add a model in Settings for voice similarity.", "Bilgisayarınızda yüklü ses izi modeli bulunamadı; ses benzerliği için Ayarlar'dan model ekleyin."))
 		case hasRefs && s.home != "":
-			s.report("Ses izleri yüklü modele uyarlanıyor", 0.6)
+			s.report(msg("Adapting voice prints to the installed model", "Ses izleri yüklü modele uyarlanıyor"), 0.6)
 			if err := s.engine.request("reprint", map[string]any{"projectDir": dir, "model": fallback}, nil, nil); err != nil {
-				notices = append(notices, "Ses benzerliği yüklü modele geçirilemedi: "+err.Error())
+				notices = append(notices, msg("Voice similarity could not be switched to the installed model: ", "Ses benzerliği yüklü modele geçirilemedi: ")+err.Error())
 			} else {
 				models.Embedding = fallback
-				notices = append(notices, fmt.Sprintf("Ses benzerliği için yüklü %s modeline otomatik geçildi.", formatModelName(fallback)))
+				notices = append(notices, fmt.Sprintf(msg("Switched automatically to the installed %s model for voice similarity.", "Ses benzerliği için yüklü %s modeline otomatik geçildi."), formatModelName(fallback)))
 			}
 		case !hasRefs:
 			models.Embedding = fallback
-			notices = append(notices, fmt.Sprintf("Ses izi modeli olarak yüklü %s seçildi.", formatModelName(fallback)))
+			notices = append(notices, fmt.Sprintf(msg("Using the installed %s as the voice print model.", "Ses izi modeli olarak yüklü %s seçildi."), formatModelName(fallback)))
 		}
 	}
 
@@ -332,7 +335,7 @@ func (s *Service) prepareOpenedProject(id string) (*Project, error) {
 	if !p.Channels {
 		rebuilt, err := s.rebuildCharacters(id)
 		if err != nil {
-			notices = append(notices, "Karakter ses kanalları hazırlanamadı: "+err.Error())
+			notices = append(notices, msg("Character voice channels could not be prepared: ", "Karakter ses kanalları hazırlanamadı: ")+err.Error())
 		} else {
 			if rebuilt.Notice != "" {
 				notices = append(notices, rebuilt.Notice)
@@ -367,7 +370,7 @@ func (s *Service) ExportProject(id string) (string, error) {
 	if !strings.EqualFold(filepath.Ext(out), ".zip") {
 		out += ".zip"
 	}
-	s.report("Proje paketleniyor", 0.1)
+	s.report(msg("Packing project", "Proje paketleniyor"), 0.1)
 	// Held so a recording cannot land halfway through the copy.
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
@@ -391,7 +394,7 @@ func (s *Service) ImportMedia(path string) (*Project, error) {
 		return nil, err
 	}
 	if !info.HasAudio {
-		return nil, errors.New("bu dosyada ses kanalı yok")
+		return nil, errors.New(msg("this file has no audio channel", "bu dosyada ses kanalı yok"))
 	}
 	p := &Project{
 		ID:             newID(),
@@ -414,14 +417,14 @@ func (s *Service) ImportMedia(path string) (*Project, error) {
 		return nil, err
 	}
 
-	s.report("Dosya hazırlanıyor", 0.1)
+	s.report(msg("Preparing file", "Dosya hazırlanıyor"), 0.1)
 	if err := ffmpeg("-i", path, "-vn", "-map", "0:a:0", "-ac", "2", "-ar", "44100", filepath.Join(dir, fullAudio)); err != nil {
 		return fail(err)
 	}
 	if info.VideoCodec != "" {
 		// The window plays the whole file to choose the part from; the engine
 		// later reads only the chosen part.
-		s.report("Video hazırlanıyor", 0.4)
+		s.report(msg("Preparing video", "Video hazırlanıyor"), 0.4)
 		if p.Preview, err = prepareVideo(path, dir, info.VideoCodec, "preview"); err != nil {
 			return fail(err)
 		}
@@ -461,7 +464,7 @@ func sourceAudio(dir string, p *Project) (string, error) {
 			return whole, ffmpeg("-i", p.Source, "-vn", "-map", "0:a:0", "-ac", "2", "-ar", "44100", whole)
 		}
 	}
-	return "", errors.New("projenin ses dosyası bulunamadı. Dosyayı yeniden içe aktarın")
+	return "", errors.New(msg("the project's audio file was not found. Import the file again", "projenin ses dosyası bulunamadı. Dosyayı yeniden içe aktarın"))
 }
 
 // wholeVideo returns the name of a copy of the entire video, so a new part can
@@ -482,12 +485,12 @@ func wholeVideo(dir string, p *Project) (string, error) {
 	}
 	if p.Video == "" {
 		if p.Preview != "" {
-			return "", errors.New("videonun tamamı bulunamadı. Dosyayı yeniden içe aktarın")
+			return "", errors.New(msg("the whole video was not found. Import the file again", "videonun tamamı bulunamadı. Dosyayı yeniden içe aktarın"))
 		}
 		return "", nil
 	}
 	if _, err := os.Stat(filepath.Join(dir, p.Video)); err != nil {
-		return "", errors.New("videonun tamamı bulunamadı. Dosyayı yeniden içe aktarın")
+		return "", errors.New(msg("the whole video was not found. Import the file again", "videonun tamamı bulunamadı. Dosyayı yeniden içe aktarın"))
 	}
 	// Projects from an earlier version kept the whole file as the video.
 	name := "preview" + strings.ToLower(filepath.Ext(p.Video))
@@ -502,7 +505,7 @@ func wholeVideo(dir string, p *Project) (string, error) {
 func (s *Service) cutRange(dir string, p *Project, start, end float64) (cut, error) {
 	out := cut{audio: "audio.wav", total: p.wholeFile()}
 	if out.total <= 0 {
-		return out, errors.New("dosyanın uzunluğu bilinmiyor. Dosyayı yeniden içe aktarın")
+		return out, errors.New(msg("the file's length is unknown. Import the file again", "dosyanın uzunluğu bilinmiyor. Dosyayı yeniden içe aktarın"))
 	}
 	if end <= 0 { // no range given: the whole file
 		start, end = 0, out.total
@@ -514,7 +517,7 @@ func (s *Service) cutRange(dir string, p *Project, start, end float64) (cut, err
 		out.start, out.end = 0, out.total
 	}
 	if out.end-out.start < shortestRange {
-		return out, fmt.Errorf("aralık çok kısa; bitiş, başlangıçtan en az %.1f saniye sonra olmalı", shortestRange)
+		return out, fmt.Errorf(msg("range too short; the end must be at least %.1f seconds after the start", "aralık çok kısa; bitiş, başlangıçtan en az %.1f saniye sonra olmalı"), shortestRange)
 	}
 
 	source, err := sourceAudio(dir, p)
@@ -525,7 +528,7 @@ func (s *Service) cutRange(dir string, p *Project, start, end float64) (cut, err
 	if whole {
 		err = shareFile(source, audio)
 	} else {
-		s.report("Seçilen aralık hazırlanıyor", 0.05)
+		s.report(msg("Preparing the chosen range", "Seçilen aralık hazırlanıyor"), 0.05)
 		err = trimAudio(source, audio, out.start, out.end)
 	}
 	if err != nil {
@@ -551,7 +554,7 @@ func (s *Service) cutRange(dir string, p *Project, start, end float64) (cut, err
 		out.video = "video" + strings.ToLower(filepath.Ext(out.preview))
 		return out, shareFile(filepath.Join(dir, out.preview), filepath.Join(dir, out.video))
 	}
-	s.report("Video kesiliyor", 0.15)
+	s.report(msg("Trimming video", "Video kesiliyor"), 0.15)
 	trimmed := filepath.Join(dir, "video.trim.mp4")
 	if err := trimVideo(filepath.Join(dir, out.preview), trimmed, out.start, out.end); err != nil {
 		return out, err
@@ -636,7 +639,7 @@ func withNotice(notice string) func(*Project, error) (*Project, error) {
 
 func nameCharacters(characters []Character) {
 	for i := range characters {
-		characters[i].Name = fmt.Sprintf("Karakter %d", i+1)
+		characters[i].Name = fmt.Sprintf(msg("Character %d", "Karakter %d"), i+1)
 		characters[i].Color = characterColors[i%len(characterColors)]
 	}
 }
@@ -692,7 +695,7 @@ func (s *Service) RenameCharacter(id, characterID, name string) (*Project, error
 	return s.store.update(id, func(p *Project) error {
 		c := p.character(characterID)
 		if c == nil {
-			return errors.New("karakter bulunamadı")
+			return errors.New(msg("character not found", "karakter bulunamadı"))
 		}
 		if name = strings.TrimSpace(name); name != "" {
 			c.Name = name
@@ -707,12 +710,12 @@ func (s *Service) SetLineCharacter(id, lineID, characterID string) (*Project, er
 	_, err := s.store.update(id, func(p *Project) error {
 		l := p.line(lineID)
 		if l == nil {
-			return errors.New("satır bulunamadı")
+			return errors.New(msg("line not found", "satır bulunamadı"))
 		}
 		if characterID == "" {
 			characterID = p.addCharacter()
 		} else if p.character(characterID) == nil {
-			return errors.New("karakter bulunamadı")
+			return errors.New(msg("character not found", "karakter bulunamadı"))
 		}
 		l.CharacterID = characterID
 		// A voice exchange made for the old pairing no longer applies.
@@ -730,7 +733,7 @@ func (s *Service) SetLineCharacter(id, lineID, characterID string) (*Project, er
 func (s *Service) AddCharacter(id string) (*Project, error) {
 	return s.store.update(id, func(p *Project) error {
 		if !p.Analyzed {
-			return errors.New("önce dosyayı analiz edin")
+			return errors.New(msg("analyze the file first", "önce dosyayı analiz edin"))
 		}
 		p.addedCharacter()
 		return nil
@@ -774,13 +777,13 @@ func (s *Service) MoveSelectedLines(id, intoID string, lineIDs []string) (*Proje
 // changed for the old character follow their line.
 func (p *Project) moveSelectedLines(lineIDs []string, intoID string) error {
 	if p.character(intoID) == nil {
-		return errors.New("karakter bulunamadı")
+		return errors.New(msg("character not found", "karakter bulunamadı"))
 	}
 	moved := map[string]string{} // line id → the character it came from
 	for _, id := range lineIDs {
 		l := p.line(id)
 		if l == nil {
-			return errors.New("satır bulunamadı")
+			return errors.New(msg("line not found", "satır bulunamadı"))
 		}
 		if l.CharacterID == intoID {
 			continue
@@ -791,7 +794,7 @@ func (p *Project) moveSelectedLines(lineIDs []string, intoID string) error {
 		l.Swapped = false
 	}
 	if len(moved) == 0 {
-		return errors.New("taşınacak replik seçilmedi")
+		return errors.New(msg("no lines chosen to move", "taşınacak replik seçilmedi"))
 	}
 	for i := range p.Takes {
 		t := &p.Takes[i]
@@ -805,7 +808,7 @@ func (p *Project) moveSelectedLines(lineIDs []string, intoID string) error {
 // moveLines moves the lines of one character to another inside a project.
 func (p *Project) moveLines(fromID, intoID string) error {
 	if fromID == intoID || p.character(fromID) == nil || p.character(intoID) == nil {
-		return errors.New("taşımak için iki farklı karakter seçin")
+		return errors.New(msg("choose two different characters to move lines", "taşımak için iki farklı karakter seçin"))
 	}
 	for i := range p.Lines {
 		if p.Lines[i].CharacterID == fromID {
@@ -900,7 +903,7 @@ func (p *Project) applyReferences(found []Character) {
 func (s *Service) convert(dir string, p *Project, t *Take, targetID, vcEngine string) error {
 	target := p.character(targetID)
 	if target == nil {
-		return errors.New("hedef karakter bulunamadı")
+		return errors.New(msg("target character not found", "hedef karakter bulunamadı"))
 	}
 	out := "takes/" + t.ID + ".vc.wav"
 	err := s.engine.request("convert", map[string]any{
@@ -937,7 +940,7 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 		return nil, err
 	}
 	if len(data) == 0 {
-		return nil, errors.New("kayıt boş. Mikrofon iznini kontrol edin")
+		return nil, errors.New(msg("recording is empty. Check the microphone permission", "kayıt boş. Mikrofon iznini kontrol edin"))
 	}
 
 	t := Take{ID: newID(), LineID: lineID, Matches: []Match{}, Edits: Edits{Speed: 1, Normalize: true}}
@@ -959,7 +962,7 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 		Peak     float64 `json:"peak"`
 		Loud     float64 `json:"loud"`
 	}
-	s.report("Kayıt inceleniyor", 0.1)
+	s.report(msg("Inspecting recording", "Kayıt inceleniyor"), 0.1)
 	if err := s.engine.request("bounds", map[string]any{"audio": filepath.Join(dir, t.Raw)}, &bounds, nil); err != nil {
 		return nil, err
 	}
@@ -970,7 +973,7 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 	gain, silent := recordingGain(bounds.Speech, bounds.Peak, bounds.Loud)
 	if silent {
 		// Matching or converting noise would only produce nonsense.
-		t.Warning = "Kayıtta konuşma duyulmuyor. Doğru mikrofonun seçili olduğunu kontrol edin."
+		t.Warning = msg("No speech is audible in the recording. Check that the right microphone is selected.", "Kayıtta konuşma duyulmuyor. Doğru mikrofonun seçili olduğunu kontrol edin.")
 		t.Edits.TrimStart, t.Edits.TrimEnd, t.Edits.Normalize = 0, 0, false
 		auto = false
 	} else if gain > 0 {
@@ -982,12 +985,12 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 			return nil, err
 		}
 		if gain > 18 {
-			t.Warning = fmt.Sprintf("Kayıt çok kısıktı, %.0f dB yükseltildi. Daha temiz ses için mikrofona yaklaşın.", gain)
+			t.Warning = fmt.Sprintf(msg("The recording was very quiet, raised by %.0f dB. Move closer to the microphone for a cleaner sound.", "Kayıt çok kısıktı, %.0f dB yükseltildi. Daha temiz ses için mikrofona yaklaşın."), gain)
 		}
 	}
 
 	if p.Analyzed && !silent {
-		s.report("Karakterlerle karşılaştırılıyor", 0.15)
+		s.report(msg("Comparing with characters", "Karakterlerle karşılaştırılıyor"), 0.15)
 		var matched struct {
 			Matches []Match `json:"matches"`
 		}
@@ -1012,7 +1015,7 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 		t.Edits.FitLine = lineID != ""
 		// A failed conversion must not cost the user the recording.
 		if err := s.convert(dir, p, &t, targetID, vcEngine); err != nil {
-			t.Warning = strings.TrimSpace(t.Warning + " Ses dönüştürülemedi: " + err.Error())
+			t.Warning = strings.TrimSpace(t.Warning + msg(" Voice conversion failed: ", " Ses dönüştürülemedi: ") + err.Error())
 		}
 	}
 	if err := renderTake(dir, &t, lineLength(p, lineID)); err != nil {
@@ -1032,8 +1035,8 @@ func (s *Service) SaveRecording(id, lineID, targetID string, data []byte, auto b
 // PickAudio shows the dialog for adding a ready made recording.
 func (s *Service) PickAudio() (string, error) {
 	return application.Get().Dialog.OpenFile().
-		SetTitle("Ses dosyası seçin").
-		AddFilter("Ses", "*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.mp4;*.mov").
+		SetTitle(msg("Choose an audio file", "Ses dosyası seçin")).
+		AddFilter(msg("Audio", "Ses"), "*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.mp4;*.mov").
 		PromptForSingleSelection()
 }
 
@@ -1055,7 +1058,7 @@ func (s *Service) AddTakeFromFile(id, lineID, targetID, path string, auto bool, 
 		return nil, err
 	}
 	t.Raw = "takes/" + t.ID + ".wav"
-	s.report("Ses dosyası hazırlanıyor", 0.1)
+	s.report(msg("Preparing audio file", "Ses dosyası hazırlanıyor"), 0.1)
 	if err := ffmpeg("-i", path, "-ac", "1", "-ar", strconv.Itoa(mixRate), filepath.Join(dir, t.Raw)); err != nil {
 		return nil, err
 	}
@@ -1065,12 +1068,12 @@ func (s *Service) AddTakeFromFile(id, lineID, targetID, path string, auto bool, 
 	}
 	if info.Duration < 0.05 {
 		os.Remove(filepath.Join(dir, t.Raw))
-		return nil, errors.New("seçilen ses dosyası boş veya çok kısa")
+		return nil, errors.New(msg("the chosen audio file is empty or too short", "seçilen ses dosyası boş veya çok kısa"))
 	}
 	t.RawLength = info.Duration
 
 	if p.Analyzed {
-		s.report("Karakterlerle karşılaştırılıyor", 0.2)
+		s.report(msg("Comparing with characters", "Karakterlerle karşılaştırılıyor"), 0.2)
 		var matched struct {
 			Matches []Match `json:"matches"`
 		}
@@ -1091,7 +1094,7 @@ func (s *Service) AddTakeFromFile(id, lineID, targetID, path string, auto bool, 
 	if auto && targetID != "" {
 		t.Edits.FitLine = lineID != ""
 		if err := s.convert(dir, p, &t, targetID, vcEngine); err != nil {
-			t.Warning = strings.TrimSpace(t.Warning + " Ses dönüştürülemedi: " + err.Error())
+			t.Warning = strings.TrimSpace(t.Warning + msg(" Voice conversion failed: ", " Ses dönüştürülemedi: ") + err.Error())
 		}
 	}
 	if err := renderTake(dir, &t, lineLength(p, lineID)); err != nil {
@@ -1120,7 +1123,7 @@ func (s *Service) LineClip(id, lineID string) (string, error) {
 	}
 	l := p.line(lineID)
 	if l == nil {
-		return "", errors.New("satır bulunamadı")
+		return "", errors.New(msg("line not found", "satır bulunamadı"))
 	}
 	source, version := "vocals.wav", int64(0)
 	if c := p.character(l.CharacterID); c != nil && c.Track != "" {
@@ -1151,7 +1154,7 @@ func (s *Service) changeTake(id, takeID string, change func(dir string, p *Proje
 	}
 	found := p.take(takeID)
 	if found == nil {
-		return nil, errors.New("kayıt bulunamadı")
+		return nil, errors.New(msg("take not found", "kayıt bulunamadı"))
 	}
 	t := *found
 	if err := change(dir, p, &t); err != nil {
@@ -1164,7 +1167,7 @@ func (s *Service) changeTake(id, takeID string, change func(dir string, p *Proje
 	return s.store.update(id, func(p *Project) error {
 		current := p.take(takeID)
 		if current == nil {
-			return errors.New("kayıt silinmiş")
+			return errors.New(msg("the take was deleted", "kayıt silinmiş"))
 		}
 		*current = t
 		return nil
@@ -1192,7 +1195,7 @@ func (s *Service) SelectTake(id, lineID, takeID string) (*Project, error) {
 	return s.store.update(id, func(p *Project) error {
 		l := p.line(lineID)
 		if l == nil {
-			return errors.New("satır bulunamadı")
+			return errors.New(msg("line not found", "satır bulunamadı"))
 		}
 		l.TakeID = takeID
 		return nil
@@ -1273,9 +1276,9 @@ func (s *Service) ExportDub(id string, keepOriginal bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := p.Name + " dublaj.wav"
+	name := p.Name + msg(" dub.wav", " dublaj.wav")
 	if p.Video != "" {
-		name = p.Name + " dublaj.mp4"
+		name = p.Name + msg(" dub.mp4", " dublaj.mp4")
 	}
 	out, err := application.Get().Dialog.SaveFile().SetFilename(unsafeName.Replace(name)).PromptForSingleSelection()
 	if err != nil || out == "" {
@@ -1294,7 +1297,7 @@ func (s *Service) ExportAssets(id string, characterIDs []string, background bool
 	}
 	for _, cid := range characterIDs {
 		if p.character(cid) == nil {
-			return "", fmt.Errorf("karakter bulunamadı: %s", cid)
+			return "", fmt.Errorf(msg("character not found: %s", "karakter bulunamadı: %s"), cid)
 		}
 	}
 	dir, err := s.store.dir(id)
@@ -1302,13 +1305,13 @@ func (s *Service) ExportAssets(id string, characterIDs []string, background bool
 		return "", err
 	}
 	parent, err := application.Get().Dialog.OpenFile().
-		SetTitle("Dosyaların kaydedileceği klasör").
+		SetTitle(msg("Folder to save the files in", "Dosyaların kaydedileceği klasör")).
 		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).
 		PromptForSingleSelection()
 	if err != nil || parent == "" {
 		return "", err
 	}
-	folder := filepath.Join(parent, unsafeName.Replace(p.Name)+" sesler")
+	folder := filepath.Join(parent, unsafeName.Replace(p.Name)+msg(" voices", " sesler"))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
 	}

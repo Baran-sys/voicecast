@@ -1,14 +1,28 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import { Service, app, notify, run } from "./app.svelte";
+  import { plural, t } from "./i18n.svelte";
 
   /** text: the script as .txt; audio: one .wav for each character. */
   let { kind }: { kind: "text" | "audio" } = $props();
 
-  const labels = {
-    text: { button: "Metni dışa aktar", icon: "file-text", busy: "Metin dışa aktarılıyor", option: "Her karakter ayrı dosya olsun" },
-    audio: { button: "Sesleri dışa aktar", icon: "file-audio", busy: "Sesler dışa aktarılıyor", option: "Fon müziğini ve tüm sesi de ekle" },
-  } as const;
+  // A derived object, so a language switch rebuilds the labels.
+  const labels = $derived<
+    Record<"text" | "audio", { button: string; icon: "file-text" | "file-audio"; busy: string; option: string }>
+  >({
+    text: {
+      button: t("Export text", "Metni dışa aktar"),
+      icon: "file-text",
+      busy: t("Exporting text", "Metin dışa aktarılıyor"),
+      option: t("One file per character", "Her karakter ayrı dosya olsun"),
+    },
+    audio: {
+      button: t("Export audio", "Sesleri dışa aktar"),
+      icon: "file-audio",
+      busy: t("Exporting audio", "Sesler dışa aktarılıyor"),
+      option: t("Include the background music and the whole sound too", "Fon müziğini ve tüm sesi de ekle"),
+    },
+  });
   const label = $derived(labels[kind]);
 
   let root: HTMLElement;
@@ -31,7 +45,7 @@
     const result = await run(label.busy, () =>
       kind === "text" ? Service.ExportTranscript(id, chosen, option) : Service.ExportAssets(id, chosen, option),
     );
-    if (result) notify(`Kaydedildi: ${result}`);
+    if (result) notify(`${t("Saved", "Kaydedildi")}: ${result}`);
   }
 </script>
 
@@ -53,7 +67,7 @@
           indeterminate={chosen.length > 0 && !all}
           onchange={() => (picked = all ? [] : characters.map((c) => c.id))}
         />
-        Hepsini seç
+        {t("Select all", "Hepsini seç")}
       </label>
       <ul>
         {#each characters as c (c.id)}
@@ -62,7 +76,7 @@
               <input type="checkbox" checked={picked.includes(c.id)} onchange={() => toggle(c.id)} />
               <span class="swatch"></span>
               <span class="grow ellipsis">{c.name}</span>
-              <span class="dim num">{count(c.id)} replik</span>
+              <span class="dim num">{t(`${count(c.id)} ${plural(count(c.id), "line", "lines", "replik")}`, `${count(c.id)} replik`)}</span>
             </label>
           </li>
         {/each}
@@ -72,7 +86,7 @@
         {label.option}
       </label>
       <button class="primary" disabled={chosen.length === 0} onclick={save}>
-        <Icon name="export" />Dışa aktar
+        <Icon name="export" />{t("Export", "Dışa aktar")}
       </button>
     </div>
   {/if}

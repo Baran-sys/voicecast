@@ -1,3 +1,5 @@
+import { t } from "./i18n.svelte";
+
 export interface RecordLevel {
   peak: number;
   maxPeakDb: number;
@@ -38,7 +40,7 @@ export class Recorder {
 
   async start(options: { deviceId: string; autoGain: boolean }, onLevel: (level: RecordLevel) => void) {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("Bu pencerede mikrofon kullanılamıyor.");
+      throw new Error(t("The microphone is not available in this window.", "Bu pencerede mikrofon kullanılamıyor."));
     }
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {

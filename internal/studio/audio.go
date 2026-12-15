@@ -34,7 +34,7 @@ func findTool(name string) string {
 func ffmpeg(args ...string) error {
 	tool := findTool("ffmpeg")
 	if tool == "" {
-		return errors.New("ffmpeg bulunamadı (brew install ffmpeg)")
+		return errors.New(msg("ffmpeg not found (brew install ffmpeg)", "ffmpeg bulunamadı (brew install ffmpeg)"))
 	}
 	cmd := exec.Command(tool, append([]string{"-hide_banner", "-loglevel", "error", "-y"}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -53,11 +53,11 @@ func probe(path string) (mediaInfo, error) {
 	var info mediaInfo
 	tool := findTool("ffprobe")
 	if tool == "" {
-		return info, errors.New("ffprobe bulunamadı (brew install ffmpeg)")
+		return info, errors.New(msg("ffprobe not found (brew install ffmpeg)", "ffprobe bulunamadı (brew install ffmpeg)"))
 	}
 	out, err := exec.Command(tool, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path).Output()
 	if err != nil {
-		return info, fmt.Errorf("dosya okunamadı: %s", filepath.Base(path))
+		return info, fmt.Errorf(msg("file could not be read: %s", "dosya okunamadı: %s"), filepath.Base(path))
 	}
 	var parsed struct {
 		Format struct {

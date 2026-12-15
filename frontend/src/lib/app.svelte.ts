@@ -1,5 +1,6 @@
 import { Service, type Character, type Line, type Match } from "../../bindings/voicecast/internal/studio";
 import type * as bound from "../../bindings/voicecast/internal/studio";
+import { t } from "./i18n.svelte";
 
 export { Service };
 
@@ -81,8 +82,8 @@ export function clock(seconds: number): string {
 
 /** Packs a project into one zip: video, sound, recordings and script. */
 export async function exportProject(id: string) {
-  const path = await run("Proje paketleniyor", () => Service.ExportProject(id));
-  if (path) notify(`Kaydedildi: ${path}`);
+  const path = await run(t("Packing project", "Proje paketleniyor"), () => Service.ExportProject(id));
+  if (path) notify(`${t("Saved", "Kaydedildi")}: ${path}`);
 }
 
 export const isArchive = (path: string) => path.toLowerCase().endsWith(".zip");

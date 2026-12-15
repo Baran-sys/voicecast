@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import Icon from "./Icon.svelte";
   import { Service, app, apply, character, clock, errorText, media, notify } from "./app.svelte";
+  import { plural, t } from "./i18n.svelte";
   import { player } from "./player.svelte";
   import { Recorder } from "./recorder";
 
@@ -23,15 +24,15 @@
   let activeTestId = $state("");
 
   const count = (id: string) => app.project!.lines.filter((l) => l.characterId === id).length;
-  const freeTakes = $derived(app.project!.takes.filter((t) => !t.lineId));
-  const activeTest = $derived(freeTakes.find((t) => t.id === activeTestId) ?? freeTakes.at(-1));
+  const freeTakes = $derived(app.project!.takes.filter((take) => !take.lineId));
+  const activeTest = $derived(freeTakes.find((test) => test.id === activeTestId) ?? freeTakes.at(-1));
   const advice = $derived.by(() => {
     if (!recording || !metered) return { text: "", level: "" as "" | "warn" | "hot" | "ok" };
-    if (recentPeak > 0.97) return { text: "Ses patlıyor, biraz uzaklaşın.", level: "hot" as const };
-    if (elapsed >= 0.8 && maxPeakDb < -52) return { text: "Ses gelmiyor — mikrofonu kontrol edin.", level: "hot" as const };
-    if (elapsed >= 0.8 && maxPeakDb < -30) return { text: "Ses çok kısık, mikrofona yaklaşın.", level: "warn" as const };
-    if (elapsed >= 0.4 && speechSeconds < 0.5) return { text: "Biraz daha konuşun (en az 0,5 sn).", level: "warn" as const };
-    if (speechSeconds >= 0.5) return { text: "Ses seviyesi iyi", level: "ok" as const };
+    if (recentPeak > 0.97) return { text: t("Audio is clipping, move back a little.", "Ses patlıyor, biraz uzaklaşın."), level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -52) return { text: t("No sound — check the microphone.", "Ses gelmiyor — mikrofonu kontrol edin."), level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -30) return { text: t("Audio is too quiet, move closer to the microphone.", "Ses çok kısık, mikrofona yaklaşın."), level: "warn" as const };
+    if (elapsed >= 0.4 && speechSeconds < 0.5) return { text: t("Speak a little more (at least 0.5 s).", "Biraz daha konuşun (en az 0,5 sn)."), level: "warn" as const };
+    if (speechSeconds >= 0.5) return { text: t("The audio level is good", "Ses seviyesi iyi"), level: "ok" as const };
     return { text: "", level: "" as const };
   });
 
@@ -47,7 +48,7 @@
     player.pause();
     player.endSolo();
     const before = app.project!.characters.length;
-    const project = await apply("Karakter ekleniyor", () => Service.AddCharacter(app.project!.id));
+    const project = await apply(t("Adding the character", "Karakter ekleniyor"), () => Service.AddCharacter(app.project!.id));
     const id = project && project.characters.length > before ? project.characters.at(-1)!.id : "";
     // Scroll the new row into view and select its name, so it can be typed over.
     requestAnimationFrame(() => {
@@ -58,7 +59,7 @@
   }
 
   async function remove(id: string) {
-    await apply("Karakter siliniyor", () => Service.DeleteCharacter(app.project!.id, id));
+    await apply(t("Deleting the character", "Karakter siliniyor"), () => Service.DeleteCharacter(app.project!.id, id));
   }
 
   function discardTest() {
@@ -107,21 +108,21 @@
     recording = false;
     const result = await recorder.stop();
     if (result.duration < 0.5) {
-      notify("Kayıt çok kısa (en az 0,5 sn olmalı). Tekrar deneyin.", true);
+      notify(t("The recording is too short (it must be at least 0.5 s). Try again.", "Kayıt çok kısa (en az 0,5 sn olmalı). Tekrar deneyin."), true);
       return;
     }
     if (result.metered && (result.loudDb < -62 || result.maxPeakDb < -52)) {
-      notify("Kayıtta ses duyulmadı (seviye çok düşük). Mikrofonu kontrol edin.", true);
+      notify(t("No sound was heard in the recording (the level is very low). Check the microphone.", "Kayıtta ses duyulmadı (seviye çok düşük). Mikrofonu kontrol edin."), true);
       return;
     }
     if (result.metered && result.speechSeconds < 0.25) {
-      notify("Kayıtta yeterli konuşma algılanmadı. Tekrar deneyin.", true);
+      notify(t("Not enough speech was detected in the recording. Try again.", "Kayıtta yeterli konuşma algılanmadı. Tekrar deneyin."), true);
       return;
     }
     if (result.metered && result.maxPeakDb < -30) {
-      notify("Ses seviyesi kısık, yükseltilerek ölçülüyor...");
+      notify(t("The audio level is low; measuring with it boosted...", "Ses seviyesi kısık, yükseltilerek ölçülüyor..."));
     }
-    const project = await apply("Benzerlik ölçülüyor", () =>
+    const project = await apply(t("Measuring the similarity", "Benzerlik ölçülüyor"), () =>
       Service.SaveRecording(app.project!.id, "", "", result.data, false, "knnvc"),
     );
     const newest = project?.takes.at(-1);
@@ -136,7 +137,7 @@
     try {
       const path = await Service.PickAudio();
       if (!path) return;
-      const project = await apply("Benzerlik ölçülüyor", () =>
+      const project = await apply(t("Measuring the similarity", "Benzerlik ölçülüyor"), () =>
         Service.AddTakeFromFile(app.project!.id, "", "", path, false, "knnvc"),
       );
       const newest = project?.takes.at(-1);
@@ -151,18 +152,18 @@
 
   async function removeTest(id: string) {
     player.stopClip();
-    await apply("Test kaydı siliniyor", () => Service.DeleteTake(app.project!.id, id));
+    await apply(t("Deleting the test recording", "Test kaydı siliniyor"), () => Service.DeleteTake(app.project!.id, id));
   }
 </script>
 
 <aside>
   <div class="row head">
     <Icon name="users-three" size={18} />
-    <h2 class="grow">{app.project!.characters.length} karakter</h2>
-    <button class="quiet icon" onclick={add} title="Yeni karakter ekle" aria-label="Yeni karakter ekle">
+    <h2 class="grow">{t(`${app.project!.characters.length} ${plural(app.project!.characters.length, "character", "characters", "karakter")}`, `${app.project!.characters.length} karakter`)}</h2>
+    <button class="quiet icon" onclick={add} title={t("Add a new character", "Yeni karakter ekle")} aria-label={t("Add a new character", "Yeni karakter ekle")}>
       <Icon name="plus" />
     </button>
-    <button class="quiet icon" onclick={onreanalyze} title="Yeniden analiz et" aria-label="Yeniden analiz et">
+    <button class="quiet icon" onclick={onreanalyze} title={t("Analyze again", "Yeniden analiz et")} aria-label={t("Analyze again", "Yeniden analiz et")}>
       <Icon name="arrow-counter-clockwise" />
     </button>
   </div>
@@ -174,8 +175,8 @@
           class="quiet icon sample"
           disabled={count(c.id) === 0}
           onclick={() => (player.solo === c.id ? player.toggle() : player.playSolo(c.id))}
-          title="Videoyla birlikte yalnız bu karakteri dinle"
-          aria-label="{c.name} repliklerini videoyla dinle"
+          title={t("Listen to only this character together with the video", "Videoyla birlikte yalnız bu karakteri dinle")}
+          aria-label={t(`Listen to ${c.name}'s lines with the video`, `${c.name} repliklerini videoyla dinle`)}
         >
           <Icon name={player.solo === c.id && player.playing ? "pause-fill" : "play-fill"} size={12} />
         </button>
@@ -183,20 +184,20 @@
           <input
             type="text"
             value={c.name}
-            aria-label="Karakter adı"
-            onchange={(e) => apply("Ad kaydediliyor", () => Service.RenameCharacter(app.project!.id, c.id, e.currentTarget.value))}
+            aria-label={t("Character name", "Karakter adı")}
+            onchange={(e) => apply(t("Saving the name", "Ad kaydediliyor"), () => Service.RenameCharacter(app.project!.id, c.id, e.currentTarget.value))}
             onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           />
           <span class="dim num">
-            {count(c.id) ? `${count(c.id)} replik, ${clock(c.seconds)}` : "henüz replik yok"}
+            {count(c.id) ? t(`${count(c.id)} ${plural(count(c.id), "line", "lines", "replik")}, ${clock(c.seconds)}`, `${count(c.id)} replik, ${clock(c.seconds)}`) : t("no lines yet", "henüz replik yok")}
           </span>
         </div>
         {#if count(c.id) === 0}
           <button
             class="quiet icon"
             onclick={() => remove(c.id)}
-            title="Boş karakteri sil"
-            aria-label="{c.name} karakterini sil"
+            title={t("Delete the empty character", "Boş karakteri sil")}
+            aria-label={t(`Delete the character ${c.name}`, `${c.name} karakterini sil`)}
           >
             <Icon name="trash" />
           </button>
@@ -204,8 +205,8 @@
           <button
             class="quiet icon"
             onclick={() => offerMove(c.id)}
-            title="Bütün repliklerini başka bir karaktere taşı"
-            aria-label="{c.name} karakterinin bütün repliklerini başka karaktere taşı"
+            title={t("Move all of its lines to another character", "Bütün repliklerini başka bir karaktere taşı")}
+            aria-label={t(`Move all of ${c.name}'s lines to another character`, `${c.name} karakterinin bütün repliklerini başka karaktere taşı`)}
           >
             <Icon name="git-merge" />
           </button>
@@ -215,19 +216,19 @@
   </ul>
 
   <details class="probe">
-    <summary><Icon name="user-sound" />Ses benzerliği testi</summary>
+    <summary><Icon name="user-sound" />{t("Voice similarity test", "Ses benzerliği testi")}</summary>
     <div class="probe-body">
-      <p class="dim hint">Sahneye eklenmez; yalnızca karakterlere benzerliği ölçer.</p>
+      <p class="dim hint">{t("It is not added to the scene; it only measures similarity to the characters.", "Sahneye eklenmez; yalnızca karakterlere benzerliği ölçer.")}</p>
       <div class="row probe-actions">
         <button class="grow" class:rec={recording} disabled={starting} onclick={toggleTestRecord}>
           <Icon name={recording ? "stop-fill" : "microphone-fill"} size={13} />
-          {recording ? `Bitir (${elapsed.toFixed(1)}s)` : "Kayıt al"}
+          {recording ? t(`Finish (${elapsed.toFixed(1)}s)`, `Bitir (${elapsed.toFixed(1)}s)`) : t("Record", "Kayıt al")}
         </button>
         {#if recording}
-          <button onclick={discardTest} aria-label="İptal"><Icon name="x" /></button>
+          <button onclick={discardTest} aria-label={t("Cancel", "İptal")}><Icon name="x" /></button>
         {:else}
           <button class="grow" onclick={uploadTestFile}>
-            <Icon name="upload-simple" />Dosya yükle
+            <Icon name="upload-simple" />{t("Upload file", "Dosya yükle")}
           </button>
         {/if}
       </div>
@@ -249,17 +250,17 @@
 
       {#if freeTakes.length}
         <div class="tests">
-          {#each freeTakes as t, i (t.id)}
-            {@const url = media(t.rendered, t.revision)}
-            <div class="test-row" class:on={t.id === activeTest?.id}>
-              <button class="quiet icon" onclick={() => player.toggleClip(url, null)} aria-label="Test kaydını dinle">
+          {#each freeTakes as test, i (test.id)}
+            {@const url = media(test.rendered, test.revision)}
+            <div class="test-row" class:on={test.id === activeTest?.id}>
+              <button class="quiet icon" onclick={() => player.toggleClip(url, null)} aria-label={t("Listen to the test recording", "Test kaydını dinle")}>
                 <Icon name={player.clipUrl === url && player.clipPlaying ? "pause-fill" : "play-fill"} size={11} />
               </button>
-              <button class="quiet grow test-name" onclick={() => (activeTestId = t.id)}>
+              <button class="quiet grow test-name" onclick={() => (activeTestId = test.id)}>
                 <span class="ellipsis">Test {i + 1}</span>
-                <span class="dim num">{t.duration.toFixed(1)} sn</span>
+                <span class="dim num">{test.duration.toFixed(1)} {t("s", "sn")}</span>
               </button>
-              <button class="quiet icon" onclick={() => removeTest(t.id)} aria-label="Test kaydını sil">
+              <button class="quiet icon" onclick={() => removeTest(test.id)} aria-label={t("Delete the test recording", "Test kaydını sil")}>
                 <Icon name="trash" size={12} />
               </button>
             </div>
@@ -271,7 +272,7 @@
         {#if activeTest.matches.length}
           <div class="matches">
             {#if activeTest.matches[0].score < 0.3}
-              <p class="dim hint">Hiçbir karaktere belirgin bir benzerlik yok.</p>
+              <p class="dim hint">{t("No clear similarity to any character.", "Hiçbir karaktere belirgin bir benzerlik yok.")}</p>
             {/if}
             {#each activeTest.matches as m, i (m.characterId)}
               {@const c = character(m.characterId)}
@@ -286,14 +287,14 @@
             {/each}
           </div>
         {:else}
-          <p class="dim hint">Bu kayıtta konuşma bulunamadı.</p>
+          <p class="dim hint">{t("No speech was found in this recording.", "Bu kayıtta konuşma bulunamadı.")}</p>
         {/if}
       {/if}
     </div>
   </details>
 
   <button class="again" onclick={() => (app.settingsOpen = true)}>
-    <Icon name="users-three" />Karakterleri yeniden ayır
+    <Icon name="users-three" />{t("Separate the characters again", "Karakterleri yeniden ayır")}
   </button>
 </aside>
 

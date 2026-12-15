@@ -8,8 +8,10 @@
   import Setup from "./lib/Setup.svelte";
   import Studio from "./lib/Studio.svelte";
   import CharacterExport from "./lib/CharacterExport.svelte";
+  import LanguagePicker from "./lib/LanguagePicker.svelte";
   import MoveLines from "./lib/MoveLines.svelte";
   import { Service, app, asProject, character, clock, errorText, exportProject, isArchive, media, notify, run, type Project } from "./lib/app.svelte";
+  import { syncLocale, t } from "./lib/i18n.svelte";
   import { player, type Monitor } from "./lib/player.svelte";
 
   let reanalyzing = $state(false);
@@ -20,11 +22,11 @@
   // The picker comes before any analysis, and whenever the user asks for another part.
   const picking = $derived(!!app.project && (repicking || (unanalyzed && !range)) && !app.busy);
   const inStudio = $derived(!!app.project?.analyzed && !reanalyzing && !picking);
-  const monitors: { id: Monitor; label: string; icon: "film-strip" | "music-notes" | "user-sound" }[] = [
-    { id: "original", label: "Orijinal", icon: "film-strip" },
-    { id: "background", label: "Fon", icon: "music-notes" },
-    { id: "dub", label: "Dublaj", icon: "user-sound" },
-  ];
+  const monitors = $derived<{ id: Monitor; label: string; icon: "film-strip" | "music-notes" | "user-sound" }[]>([
+    { id: "original", label: t("Original", "Orijinal"), icon: "film-strip" },
+    { id: "background", label: t("Background", "Fon"), icon: "music-notes" },
+    { id: "dub", label: t("Dub", "Dublaj"), icon: "user-sound" },
+  ]);
 
   /** The part of the file a project covers; projects from before the picker cover all of it. */
   function partOf(p: Project) {
@@ -43,7 +45,7 @@
   const partLabel = $derived(partLabelOf(app.project));
 
   async function importFile(path: string) {
-    const project = await run("Dosya hazırlanıyor", () => Service.ImportMedia(path));
+    const project = await run(t("Preparing file", "Dosya hazırlanıyor"), () => Service.ImportMedia(path));
     if (project) {
       app.moving = "";
       reanalyzing = false;
@@ -56,7 +58,7 @@
   /** A project zip opens straight into the studio; anything else is a new file to analyze. */
   async function openPath(path: string) {
     if (!isArchive(path)) return importFile(path);
-    const project = await run("Proje paketi açılıyor", () => Service.ImportProject(path));
+    const project = await run(t("Opening project package", "Proje paketi açılıyor"), () => Service.ImportProject(path));
     if (project) {
       app.moving = "";
       reanalyzing = false;
@@ -64,13 +66,13 @@
       range = null;
       app.project = asProject(project);
       if (project.notice) notify(project.notice, true);
-      else notify("Proje paketi açıldı");
+      else notify(t("Project package opened", "Proje paketi açıldı"));
     }
   }
 
   async function exportDub() {
-    const path = await run("Dublaj dışa aktarılıyor", () => Service.ExportDub(app.project!.id, player.keepOriginal));
-    if (path) notify(`Kaydedildi: ${path}`);
+    const path = await run(t("Exporting the dub", "Dublaj dışa aktarılıyor"), () => Service.ExportDub(app.project!.id, player.keepOriginal));
+    if (path) notify(`${t("Saved", "Kaydedildi")}: ${path}`);
   }
 
   function close() {
@@ -82,6 +84,8 @@
   }
 
   onMount(() => {
+    // The backend writes its messages in the chosen language.
+    syncLocale();
     Service.Status()
       .then((status) => {
         app.mediaBase = status?.mediaBase ?? "";
@@ -109,10 +113,10 @@
 <div class="window">
   <header>
     {#if app.project}
-      <button class="quiet" onclick={close}><Icon name="caret-left" />Projeler</button>
+      <button class="quiet" onclick={close}><Icon name="caret-left" />{t("Projects", "Projeler")}</button>
       <span class="title ellipsis">{app.project.name}</span>
       {#if inStudio && partLabel}
-        <span class="dim num range" title="Analiz edilen aralık">{partLabel}</span>
+        <span class="dim num range" title={t("Analyzed range", "Analiz edilen aralık")}>{partLabel}</span>
       {/if}
     {:else}
       <span class="title brand"><Icon name="user-sound" size={20} />VoiceCast</span>
@@ -120,25 +124,26 @@
     <span class="grow"></span>
 
     {#if inStudio}
-      <div class="segmented" role="group" aria-label="Dinleme">
+      <div class="segmented" role="group" aria-label={t("Monitoring", "Dinleme")}>
         {#each monitors as m (m.id)}
           <button class:on={player.monitor === m.id} aria-pressed={player.monitor === m.id} onclick={() => player.setMonitor(m.id)}>
             <Icon name={m.icon} />{m.label}
           </button>
         {/each}
       </div>
-      <label class="row dim" title="Kaydı olmayan repliklerde orijinal ses kalır">
+      <label class="row dim" title={t("Lines without a take keep the original voice", "Kaydı olmayan repliklerde orijinal ses kalır")}>
         <input type="checkbox" bind:checked={player.keepOriginal} onchange={() => player.refresh()} />
-        Eksikte orijinal
+        {t("Original if missing", "Eksikte orijinal")}
       </label>
       <CharacterExport kind="text" />
       <CharacterExport kind="audio" />
-      <button onclick={() => exportProject(app.project!.id)} title="Video, ses, kayıtlar ve metinleri tek zip dosyasına paketler">
-        <Icon name="file-zip" />Paketle
+      <button onclick={() => exportProject(app.project!.id)} title={t("Packs the video, audio, takes and script into one zip file", "Video, ses, kayıtlar ve metinleri tek zip dosyasına paketler")}>
+        <Icon name="file-zip" />{t("Pack", "Paketle")}
       </button>
-      <button class="primary" onclick={exportDub}><Icon name="export" />Dublajı dışa aktar</button>
+      <button class="primary" onclick={exportDub}><Icon name="export" />{t("Export dub", "Dublajı dışa aktar")}</button>
     {/if}
-    <button class="quiet icon" onclick={() => (app.settingsOpen = true)} title="Ayarlar" aria-label="Ayarlar">
+    <LanguagePicker />
+    <button class="quiet icon" onclick={() => (app.settingsOpen = true)} title={t("Settings", "Ayarlar")} aria-label={t("Settings", "Ayarlar")}>
       <Icon name="gear-six" size={18} />
     </button>
   </header>
@@ -186,7 +191,7 @@
         <div class="bar"><div style:width="{app.busy.pct * 100}%"></div></div>
       {/if}
       {#if app.busy.cancellable}
-        <button onclick={() => Service.Cancel()}>İptal et</button>
+        <button onclick={() => Service.Cancel()}>{t("Cancel", "İptal et")}</button>
       {/if}
     </div>
   </div>
@@ -196,7 +201,7 @@
   <div class="toast" class:error={app.toast.error} role="alert">
     <Icon name={app.toast.error ? "warning-circle" : "check"} size={18} />
     <span class="grow">{app.toast.text}</span>
-    <button class="quiet icon" onclick={() => (app.toast = null)} aria-label="Kapat"><Icon name="x" /></button>
+    <button class="quiet icon" onclick={() => (app.toast = null)} aria-label={t("Close", "Kapat")}><Icon name="x" /></button>
   </div>
 {/if}
 

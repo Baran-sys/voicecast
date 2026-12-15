@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import LineEditor from "./LineEditor.svelte";
   import { Service, app, apply, character, clock, errorText, notify } from "./app.svelte";
+  import { t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // draft: the line open in the editor; its id is empty while it is new.
@@ -38,12 +39,12 @@
   async function swap(lineId: string) {
     player.pause();
     player.endSolo();
-    await apply("Sesler yer değiştiriyor", () => Service.SwapVoices(app.project!.id, lineId));
+    await apply(t("Swapping voices", "Sesler yer değiştiriyor"), () => Service.SwapVoices(app.project!.id, lineId));
     player.refresh();
   }
 
   async function reassign(lineId: string, value: string) {
-    await apply("Karakter sesleri güncelleniyor", () =>
+    await apply(t("Updating character voices", "Karakter sesleri güncelleniyor"), () =>
       Service.SetLineCharacter(app.project!.id, lineId, value === "new" ? "" : value),
     );
     player.refresh();
@@ -70,7 +71,7 @@
     try {
       const path = await Service.PickAudio();
       if (!path) return;
-      const project = await apply("Ses dosyası yerleştiriliyor", () =>
+      const project = await apply(t("Placing the audio file", "Ses dosyası yerleştiriliyor"), () =>
         Service.AddTakeFromFile(app.project!.id, lineId, "", path, false, "knnvc"),
       );
       if (project) {
@@ -101,8 +102,8 @@
         class="quiet icon play-line"
         class:active={isPlaying(line)}
         onclick={() => playLine(line)}
-        title={isPlaying(line) ? "Duraklat" : "Bu aralığı dinle"}
-        aria-label={isPlaying(line) ? "Duraklat" : "Bu aralığı dinle"}
+        title={isPlaying(line) ? t("Pause", "Duraklat") : t("Listen to this range", "Bu aralığı dinle")}
+        aria-label={isPlaying(line) ? t("Pause", "Duraklat") : t("Listen to this range", "Bu aralığı dinle")}
       >
         <Icon name={isPlaying(line) ? "pause-fill" : "play-fill"} size={11} />
       </button>
@@ -114,37 +115,37 @@
         {/if}
 
         <button class="text" onclick={() => onselect(line.id)} ondblclick={() => (draft = { ...line })}>
-          {line.text || "(metin yok)"}
+          {line.text || t("(no text)", "(metin yok)")}
         </button>
 
         {#if line.id === selected}
           <div class="row tools">
             <button class="quiet" onclick={() => (draft = { ...line })}>
-              <Icon name="pencil-simple" />Düzelt
+              <Icon name="pencil-simple" />{t("Edit", "Düzelt")}
             </button>
-            <button class="quiet" onclick={() => replaceWithFile(line.id)} title="Sadece bu replik aralığını harici bir ses dosyasıyla değiştir">
-              <Icon name="upload-simple" />Dosyayla değiştir
+            <button class="quiet" onclick={() => replaceWithFile(line.id)} title={t("Replace only this line's range with an external audio file", "Sadece bu replik aralığını harici bir ses dosyasıyla değiştir")}>
+              <Icon name="upload-simple" />{t("Replace with file", "Dosyayla değiştir")}
             </button>
             {#if simultaneous(line)}
               <button
                 class="quiet"
                 onclick={() => swap(line.id)}
-                title="Aynı anda konuşan iki ses yanlış karakterlere gittiyse yer değiştirir"
+                title={t("Swaps two simultaneous voices that ended up on the wrong characters", "Aynı anda konuşan iki ses yanlış karakterlere gittiyse yer değiştirir")}
               >
-                <Icon name="arrows-left-right" />Sesleri değiştir
+                <Icon name="arrows-left-right" />{t("Swap voices", "Sesleri değiştir")}
               </button>
             {/if}
-            <select value={line.characterId} onchange={(e) => reassign(line.id, e.currentTarget.value)} aria-label="Repliğin karakteri">
+            <select value={line.characterId} onchange={(e) => reassign(line.id, e.currentTarget.value)} aria-label={t("The line's character", "Repliğin karakteri")}>
               {#each app.project!.characters as c (c.id)}
                 <option value={c.id}>{c.name}</option>
               {/each}
-              <option value="new">Yeni karakter</option>
+              <option value="new">{t("New character", "Yeni karakter")}</option>
             </select>
           </div>
         {/if}
       </div>
 
-      <span class="state" title={line.takeId ? "Dublaj kaydı var" : undefined}>
+      <span class="state" title={line.takeId ? t("Has a dub recording", "Dublaj kaydı var") : undefined}>
         {#if line.takeId}<Icon name="check" />{/if}
       </span>
     </div>

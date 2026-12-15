@@ -216,42 +216,42 @@ func TestBadArchivesAreRefused(t *testing.T) {
 		path string
 		want string
 	}{
-		"not a zip":  {notZip, "zip değil"},
-		"empty file": {empty, "zip değil"},
+		"not a zip":  {notZip, "not a valid zip"},
+		"empty file": {empty, "not a valid zip"},
 		"truncated":  {truncated, "zip"},
 		"missing file": {rewrite(t, good, func(e map[string][]byte) {
 			delete(e, "takes/t1.wav")
-		}), "pakette eksik"},
+		}), "missing from the package"},
 		"tampered content": {rewrite(t, good, func(e map[string][]byte) {
 			e["video.mp4"] = []byte("evil")
 		}), "video.mp4"},
 		"tampered same size": {rewrite(t, good, func(e map[string][]byte) {
 			e["video.mp4"] = []byte("vidXo")
-		}), "sağlama"},
+		}), "checksum"},
 		"extra file": {rewrite(t, good, func(e map[string][]byte) {
 			e["extra.bin"] = []byte("x")
-		}), "listede yok"},
+		}), "is not in the list"},
 		"no manifest": {rewrite(t, good, func(e map[string][]byte) {
 			delete(e, archiveManifest)
-		}), "VoiceCast proje paketi değil"},
+		}), "not a VoiceCast project package"},
 		"wrong format": {rewrite(t, good, func(e map[string][]byte) {
 			relist(t, e, func(m *ArchiveManifest) { m.Format = "baska" })
-		}), "VoiceCast proje paketi değil"},
+		}), "not a VoiceCast project package"},
 		"newer version": {rewrite(t, good, func(e map[string][]byte) {
 			relist(t, e, func(m *ArchiveManifest) { m.Version = 99 })
-		}), "güncelleyin"},
+		}), "Update the app"},
 		"broken manifest": {rewrite(t, good, func(e map[string][]byte) {
 			e[archiveManifest] = []byte("{bozuk")
-		}), "voicecast.json bozuk"},
+		}), "voicecast.json is corrupt"},
 		"escaping name": {rewrite(t, good, func(e map[string][]byte) {
 			e["../kacis.txt"] = []byte("x")
 			relist(t, e, func(m *ArchiveManifest) {
 				m.Files = append(m.Files, ArchiveFile{Path: "../kacis.txt", Size: 1, SHA256: "00"})
 			})
-		}), "güvensiz"},
+		}), "unsafe"},
 		"absolute name": {rewrite(t, good, func(e map[string][]byte) {
 			e["/etc/passwd"] = []byte("x")
-		}), "güvensiz"},
+		}), "unsafe"},
 		"broken project json": {rewrite(t, good, func(e map[string][]byte) {
 			e[archiveProject] = []byte("{")
 			sum := sha256.Sum256(e[archiveProject])
@@ -262,25 +262,25 @@ func TestBadArchivesAreRefused(t *testing.T) {
 					}
 				}
 			})
-		}), "project.json bozuk"},
+		}), "project.json is corrupt"},
 		"line of unknown character": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Lines[0].CharacterID = "c9" })
-		}), "olmayan bir karaktere"},
+		}), "character that does not exist"},
 		"take of unknown line": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Takes[0].LineID = "l9" })
-		}), "olmayan bir repliğe"},
+		}), "line that does not exist"},
 		"points at missing file": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Video = "yok.mp4" })
-		}), "pakette yok"},
+		}), "is not in the package"},
 		"points outside": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Characters[0].Track = "../../etc/passwd" })
-		}), "güvensiz yol"},
+		}), "unsafe path"},
 		"line backwards": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Lines[1].Start, p.Lines[1].End = 5, 1 })
-		}), "aralığı geçersiz"},
+		}), "invalid range"},
 		"not analyzed": {rewrite(t, good, func(e map[string][]byte) {
 			setProject(e, func(p *Project) { p.Analyzed = false })
-		}), "analiz edilmemiş"},
+		}), "not analyzed"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -361,11 +361,11 @@ func TestArchiveRecordsModelsAndWarnsWhenMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"bilgisayarınızda yüklü değil",
-		"transkript: missing-org/custom-whisper",
-		"ses izi: custom-wespeaker [yerel klasör: /Users/other-user/Models/custom-wespeaker]",
-		"çakışma ayırma: missing-org/custom-separator",
-		"ayırma hattı: pyannote/speaker-diarization-community-1",
+		"is not installed on your computer",
+		"transcript: missing-org/custom-whisper",
+		"voice print: custom-wespeaker [local folder: /Users/other-user/Models/custom-wespeaker]",
+		"overlap separation: missing-org/custom-separator",
+		"diarization pipeline: pyannote/speaker-diarization-community-1",
 	} {
 		if !strings.Contains(imported.Notice, want) {
 			t.Fatalf("notice %q missing %q", imported.Notice, want)
@@ -459,7 +459,7 @@ func TestImportAutomaticallyReprintsMissingVoiceprintModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(imported.Notice, "nonexistent-wespeaker") ||
-		!strings.Contains(imported.Notice, "pyannote/embedding modeline otomatik geçildi") {
+		!strings.Contains(imported.Notice, "pyannote/embedding model for voice similarity") {
 		t.Fatalf("unexpected notice: %q", imported.Notice)
 	}
 	if imported.Models.Embedding != "pyannote/embedding" {

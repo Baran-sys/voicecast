@@ -4,6 +4,7 @@
   import type { Line } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import { Service, app, apply, clock } from "./app.svelte";
+  import { t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // line.id is empty for a line being added.
@@ -25,6 +26,10 @@
     app.project!.lines.filter((l) => l.id !== line.id && start < l.end - 0.15 && end > l.start + 0.15),
   );
   const sameVoice = $derived(overlapping.find((l) => l.characterId === characterId));
+  const timeFields = $derived([
+    { which: "start" as const, label: t("Start", "Başlangıç"), value: start },
+    { which: "end" as const, label: t("End", "Bitiş"), value: end },
+  ]);
 
   function format(seconds: number) {
     const hundredths = Math.round(seconds * 100);
@@ -61,7 +66,7 @@
     player.pause();
     player.endSolo();
     const before = new Set(app.project!.lines.map((l) => l.id));
-    const project = await apply("Replik kaydediliyor", () =>
+    const project = await apply(t("Saving the line", "Replik kaydediliyor"), () =>
       Service.SaveLine(app.project!.id, { id: line.id, characterId, start, end, text, takeId: "", swapped: false }),
     );
     if (!project) return;
@@ -74,7 +79,7 @@
     player.pause();
     player.endSolo();
     const index = app.project!.lines.findIndex((l) => l.id === line.id);
-    const project = await apply("Replik siliniyor", () => Service.DeleteLine(app.project!.id, line.id));
+    const project = await apply(t("Deleting the line", "Replik siliniyor"), () => Service.DeleteLine(app.project!.id, line.id));
     if (!project) return;
     player.refresh();
     onclose(project.lines[Math.min(index, project.lines.length - 1)]?.id ?? "");
@@ -93,9 +98,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="editor" role="group" aria-label={line.id ? "Repliği düzelt" : "Yeni replik"} bind:this={form} onkeydown={keys}>
+<div class="editor" role="group" aria-label={line.id ? t("Edit line", "Repliği düzelt") : t("New line", "Yeni replik")} bind:this={form} onkeydown={keys}>
   <div class="times">
-    {#each [["start", "Başlangıç", start], ["end", "Bitiş", end]] as const as [which, label, value] (which)}
+    {#each timeFields as { which, label, value } (which)}
       <label for="line-{which}">{label}</label>
       <input
         id="line-{which}"
@@ -111,43 +116,42 @@
           set(which, value + step);
         }}
       />
-      <button onclick={() => set(which, player.time)} title="Videonun durduğu anı al">
-        Videodan al ({clock(player.time)})
+      <button onclick={() => set(which, player.time)} title={t("Take the moment where the video is paused", "Videonun durduğu anı al")}>
+        {t("Take from video", "Videodan al")} ({clock(player.time)})
       </button>
     {/each}
   </div>
 
-  <select bind:value={characterId} aria-label="Karakter">
+  <select bind:value={characterId} aria-label={t("Character", "Karakter")}>
     {#each app.project!.characters as c (c.id)}
       <option value={c.id}>{c.name}</option>
     {/each}
-    <option value="">Yeni karakter</option>
+    <option value="">{t("New character", "Yeni karakter")}</option>
   </select>
 
   <!-- svelte-ignore a11y_autofocus -->
-  <textarea rows="2" autofocus bind:value={text} placeholder="Repliğin metni" aria-label="Repliğin metni"></textarea>
+  <textarea rows="2" autofocus bind:value={text} placeholder={t("Line text", "Repliğin metni")} aria-label={t("Line text", "Repliğin metni")}></textarea>
 
   {#if !valid}
-    <p class="warn">Bitiş, başlangıçtan en az 0,2 saniye sonra olmalı.</p>
+    <p class="warn">{t("The end must be at least 0.2 seconds after the start.", "Bitiş, başlangıçtan en az 0,2 saniye sonra olmalı.")}</p>
   {:else if sameVoice}
     <p class="warn">
-      {clock(sameVoice.start)} anındaki replik de bu karakterin. Aynı anda başka biri konuşuyorsa farklı karakter seçin;
-      sesler ancak o zaman ayrılır.
+      {t(`The line at ${clock(sameVoice.start)} is also this character's. If someone else speaks at the same time, pick a different character; only then are the voices separated.`, `${clock(sameVoice.start)} anındaki replik de bu karakterin. Aynı anda başka biri konuşuyorsa farklı karakter seçin; sesler ancak o zaman ayrılır.`)}
     </p>
   {:else if overlapping.length}
-    <p class="dim">{clock(overlapping[0].start)} anındaki replikle aynı anda: iki ses ayrı kanallara bölünecek.</p>
+    <p class="dim">{t(`At the same time as the line at ${clock(overlapping[0].start)}: the two voices will be split into separate channels.`, `${clock(overlapping[0].start)} anındaki replikle aynı anda: iki ses ayrı kanallara bölünecek.`)}</p>
   {/if}
 
   <div class="row">
     <button onclick={() => player.playRange(start, end)} disabled={!valid}>
-      <Icon name="play-fill" size={11} />Aralığı dinle
+      <Icon name="play-fill" size={11} />{t("Listen to range", "Aralığı dinle")}
     </button>
     <span class="grow"></span>
     {#if line.id}
-      <button class="quiet" onclick={remove}><Icon name="trash" />{confirming ? "Silmeyi onayla" : "Sil"}</button>
+      <button class="quiet" onclick={remove}><Icon name="trash" />{confirming ? t("Confirm delete", "Silmeyi onayla") : t("Delete", "Sil")}</button>
     {/if}
-    <button class="quiet" onclick={() => onclose()}>Vazgeç</button>
-    <button class="primary" onclick={save} disabled={!valid}>Kaydet</button>
+    <button class="quiet" onclick={() => onclose()}>{t("Cancel", "Vazgeç")}</button>
+    <button class="primary" onclick={save} disabled={!valid}>{t("Save", "Kaydet")}</button>
   </div>
 </div>
 

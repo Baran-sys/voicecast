@@ -126,7 +126,7 @@ func saveSettings(path string, s Settings) (Settings, error) {
 		return s, err
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return s, errors.New("ayarlar kaydedilemedi: " + err.Error())
+		return s, errors.New(msg("settings could not be saved: ", "ayarlar kaydedilemedi: ") + err.Error())
 	}
 	return s, nil
 }

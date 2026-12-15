@@ -6,7 +6,8 @@
   import Icon from "./Icon.svelte";
   import ModelList from "./ModelList.svelte";
   import { Service, app, apply, errorText, notify } from "./app.svelte";
-  import { LANGUAGES, type LocalModel } from "./models";
+  import { LANGUAGES, languageLabel, type LocalModel } from "./models";
+  import { plural, t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // project: an analyzed project is open behind this screen.
@@ -51,7 +52,7 @@
         const count = models.filter(
           (m) => m.path === added || m.path.startsWith(added + "/") || m.path.startsWith(added + "\\"),
         ).length;
-        notify(`${count} model bulundu.`);
+        notify(t(`${count} ${plural(count, "model", "models", "model")} found.`, `${count} model bulundu.`));
       }
     } catch (error) {
       fail(error);
@@ -74,9 +75,11 @@
     close();
     player.pause();
     player.endSolo();
-    const done = await apply("Karakterler yeniden ayrılıyor", () => Service.FindCharacters(app.project!.id, speakers));
+    const done = await apply(t("Re-separating characters", "Karakterler yeniden ayrılıyor"), () =>
+      Service.FindCharacters(app.project!.id, speakers),
+    );
     if (done) {
-      notify(`${done.characters.length} karakter bulundu.`);
+      notify(t(`${done.characters.length} ${plural(done.characters.length, "character", "characters", "karakter")} found.`, `${done.characters.length} karakter bulundu.`));
       player.refresh();
     }
   }
@@ -91,48 +94,54 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && close()} />
 
 <div class="overlay">
-  <div class="sheet" role="dialog" aria-modal="true" aria-label="Ayarlar">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label={t("Settings", "Ayarlar")}>
     <header class="row">
-      <h1 class="grow">Ayarlar</h1>
-      <button class="quiet icon" onclick={close} aria-label="Kapat"><Icon name="x" size={18} /></button>
+      <h1 class="grow">{t("Settings", "Ayarlar")}</h1>
+      <button class="quiet icon" onclick={close} aria-label={t("Close", "Kapat")}><Icon name="x" size={18} /></button>
     </header>
 
     {#if settings}
       <div class="body">
         <section>
-          <h2 class="row"><Icon name="file-audio" />Sesten metin çıkarma modeli</h2>
+          <h2 class="row"><Icon name="file-audio" />{t("Speech-to-text model", "Sesten metin çıkarma modeli")}</h2>
           <ModelList name="transcribe" models={of("transcribe")} bind:value={settings.transcribeModel} />
           <div class="fields">
-            <label for="s-language">Konuşma dili</label>
+            <label for="s-language">{t("Speech language", "Konuşma dili")}</label>
             <select id="s-language" bind:value={settings.language}>
               {#each LANGUAGES as l (l.id)}
-                <option value={l.id}>{l.label}</option>
+                <option value={l.id}>{languageLabel(l.id)}</option>
               {/each}
             </select>
           </div>
         </section>
 
         <section>
-          <h2 class="row"><Icon name="users-three" />Ses izi modeli</h2>
+          <h2 class="row"><Icon name="users-three" />{t("Voice print model", "Ses izi modeli")}</h2>
           <ModelList name="voiceprint" models={of("voiceprint")} bind:value={settings.embeddingModel} />
           <p class="dim">
             {#if settings.pipeline}
-              Ayırma hattı seçiliyken bu model ses benzerliği ve çakışma eşleştirmesinde kullanılır.
+              {t(
+                "When a diarization pipeline is selected, this model is used for voice similarity and overlap matching.",
+                "Ayırma hattı seçiliyken bu model ses benzerliği ve çakışma eşleştirmesinde kullanılır.",
+              )}
             {:else}
-              Karakterleri ayırmada ve ses benzerliği kıyaslamasında kullanılır.
+              {t(
+                "Used to separate characters and to compare voice similarity.",
+                "Karakterleri ayırmada ve ses benzerliği kıyaslamasında kullanılır.",
+              )}
             {/if}
           </p>
           <div class="fields">
-            <label for="s-speakers">Karakter sayısı</label>
+            <label for="s-speakers">{t("Number of characters", "Karakter sayısı")}</label>
             <select id="s-speakers" bind:value={settings.speakers}>
-              <option value={0}>Otomatik bul</option>
+              <option value={0}>{t("Detect automatically", "Otomatik bul")}</option>
               {#each Array.from({ length: 12 }, (_, i) => i + 1) as n}
                 <option value={n}>{n}</option>
               {/each}
             </select>
-            <label for="s-pipeline">Ayırma hattı</label>
+            <label for="s-pipeline">{t("Diarization pipeline", "Ayırma hattı")}</label>
             <select id="s-pipeline" bind:value={settings.pipeline} disabled={!of("pipeline").length && !settings.pipeline}>
-              <option value="">Yok, ses izlerini karşılaştır</option>
+              <option value="">{t("None, compare voice prints", "Yok, ses izlerini karşılaştır")}</option>
               {#each of("pipeline") as m (m.id)}
                 <option value={m.id}>{m.name}</option>
               {/each}
@@ -140,54 +149,71 @@
           </div>
           {#if !of("pipeline").length && !settings.pipeline}
             <p class="dim">
-              Ayırma hattı için Hugging Face'ten <code>pyannote/speaker-diarization-community-1</code> indirebilirsiniz.
+              {t("You can download", "Ayırma hattı için Hugging Face'ten")}
+              <code>pyannote/speaker-diarization-community-1</code>
+              {t("from Hugging Face for the diarization pipeline.", "indirebilirsiniz.")}
             </p>
           {/if}
         </section>
 
         <section>
-          <h2 class="row"><Icon name="arrows-left-right" />Aynı anda konuşanları ayırma modeli</h2>
+          <h2 class="row">
+            <Icon name="arrows-left-right" />{t("Overlap separation model", "Aynı anda konuşanları ayırma modeli")}
+          </h2>
           <ModelList name="separator" models={of("separator")} bind:value={settings.separatorModel} />
         </section>
 
         <section>
-          <button onclick={addFolder}><Icon name="folder-simple" />Klasörden model ekle</button>
+          <button onclick={addFolder}><Icon name="folder-simple" />{t("Add model from folder", "Klasörden model ekle")}</button>
           {#each settings.modelFolders ?? [] as folder (folder)}
             <div class="row">
               <span class="grow dim ellipsis" title={folder}>{folder}</span>
-              <button class="quiet icon" onclick={() => removeFolder(folder)} aria-label="Klasörü listeden çıkar"><Icon name="x" /></button>
+              <button class="quiet icon" onclick={() => removeFolder(folder)}
+                aria-label={t("Remove folder from list", "Klasörü listeden çıkar")}><Icon name="x" /></button
+              >
             </div>
           {/each}
           <p class="dim">
-            Hugging Face ile indirdikleriniz kendiliğinden listelenir. Yalnız güvendiğiniz kaynaklardan model ekleyin.
+            {t(
+              "Models downloaded with Hugging Face are listed automatically. Only add models from sources you trust.",
+              "Hugging Face ile indirdikleriniz kendiliğinden listelenir. Yalnız güvendiğiniz kaynaklardan model ekleyin.",
+            )}
           </p>
         </section>
 
         <details>
-          <summary><Icon name="sliders-horizontal" />Gelişmiş</summary>
+          <summary><Icon name="sliders-horizontal" />{t("Advanced", "Gelişmiş")}</summary>
           <div class="advanced">
           <div class="fields">
-            <label for="s-beam">Metin arama genişliği</label>
+            <label for="s-beam">{t("Beam size", "Metin arama genişliği")}</label>
             <div class="row">
               <input id="s-beam" type="range" min="1" max="10" step="1" bind:value={settings.beamSize} />
               <span class="num value">{settings.beamSize}</span>
             </div>
-            <label for="s-device">Çalışma birimi</label>
+            <label for="s-device">{t("Device", "Çalışma birimi")}</label>
             <select id="s-device" bind:value={settings.device}>
-              <option value="auto">Otomatik (en hızlı)</option>
+              <option value="auto">{t("Automatic (fastest)", "Otomatik (en hızlı)")}</option>
               {#if isMac || settings.device === "mps"}
                 <option value="mps">Apple GPU (MPS)</option>
               {/if}
               {#if !isMac || settings.device === "cuda"}
                 <option value="cuda">NVIDIA GPU (CUDA)</option>
               {/if}
-              <option value="cpu">İşlemci (CPU)</option>
+              <option value="cpu">{t("CPU", "İşlemci (CPU)")}</option>
             </select>
           </div>
-          <p class="dim">Otomatik mod cihazdaki en hızlı birimi seçer ({isMac ? "MPS → CPU" : "CUDA → CPU"}); desteklenmiyorsa CPU kullanılır.</p>
-          <label class="row"><input type="checkbox" bind:checked={settings.vad} />Konuşma olmayan yerleri atla</label>
-          <p class="dim">Kapalıyken uzak ve kısık sesler de yazıya dökülür. Sessiz yerlerde uydurma metin çıkarsa açın.</p>
-          <button onclick={reset}>Varsayılanlara dön</button>
+          <p class="dim">
+            {t("Automatic mode picks the fastest device on this machine", "Otomatik mod cihazdaki en hızlı birimi seçer")}
+            ({isMac ? "MPS → CPU" : "CUDA → CPU"}); {t("the CPU is used if the device is not supported.", "desteklenmiyorsa CPU kullanılır.")}
+          </p>
+          <label class="row"><input type="checkbox" bind:checked={settings.vad} />{t("Skip non-speech parts", "Konuşma olmayan yerleri atla")}</label>
+          <p class="dim">
+            {t(
+              "When off, distant and quiet voices are transcribed too. Turn it on if silent parts produce invented text.",
+              "Kapalıyken uzak ve kısık sesler de yazıya dökülür. Sessiz yerlerde uydurma metin çıkarsa açın.",
+            )}
+          </p>
+          <button onclick={reset}>{t("Reset to defaults", "Varsayılanlara dön")}</button>
           </div>
         </details>
       </div>
@@ -195,15 +221,22 @@
       <footer>
         {#if project}
           <div class="row">
-            <button class="grow" onclick={reanalyze}><Icon name="waveform" />Baştan analiz et</button>
-            <button class="grow" onclick={findCharacters}><Icon name="users-three" />Karakterleri yeniden ayır</button>
+            <button class="grow" onclick={reanalyze}><Icon name="waveform" />{t("Analyze from scratch", "Baştan analiz et")}</button>
+            <button class="grow" onclick={findCharacters}
+              ><Icon name="users-three" />{t("Re-separate characters", "Karakterleri yeniden ayır")}</button
+            >
           </div>
-          <p class="dim">Yeniden ayırma metni, aralıkları ve kayıtları korur; karakter atamalarını ve adlarını sıfırlar.</p>
+          <p class="dim">
+            {t(
+              "Re-separating keeps the text, the ranges and the recordings; it resets character assignments and names.",
+              "Yeniden ayırma metni, aralıkları ve kayıtları korur; karakter atamalarını ve adlarını sıfırlar.",
+            )}
+          </p>
         {/if}
-        <button class="primary" onclick={async () => (await save()) && close()}>Kaydet</button>
+        <button class="primary" onclick={async () => (await save()) && close()}>{t("Save", "Kaydet")}</button>
       </footer>
     {:else}
-      <p class="body dim">Ayarlar yükleniyor</p>
+      <p class="body dim">{t("Loading settings", "Ayarlar yükleniyor")}</p>
     {/if}
   </div>
 </div>

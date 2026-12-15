@@ -36,6 +36,7 @@ if not hasattr(torchaudio, "list_audio_backends"):
     torchaudio.list_audio_backends = lambda: ["soundfile"]
 
 import channels
+import messages
 
 ROOT = Path(__file__).resolve().parent.parent
 EMBEDDING_CHECKPOINT = ROOT / "models" / "pyannote-embedding" / "pytorch_model.bin"
@@ -247,9 +248,16 @@ def embedder(name=DEFAULT_EMBEDDING):
         try:
             model = Model.from_pretrained(source)
         except Exception as error:
-            raise RuntimeError(f"Ses izi modeli yüklenemedi ({name}): {error}") from error
+            raise RuntimeError(
+                messages.msg(
+                    f"Voice print model could not be loaded ({name}): {error}",
+                    f"Ses izi modeli yüklenemedi ({name}): {error}",
+                )
+            ) from error
         if model is None:
-            raise RuntimeError(f"Ses izi modeline erişilemiyor: {name}")
+            raise RuntimeError(
+                messages.msg(f"Voice print model is unreachable: {name}", f"Ses izi modeline erişilemiyor: {name}")
+            )
         model.eval()
         return model
 
@@ -366,7 +374,7 @@ def transcribe_transformers(wave, language, model_name, beam_size=5, vad=False, 
             c1 = start_s + float(ts[1] if ts[1] is not None else c0)
             if c1 > c0 and chunk.get("text"):
                 words.append({"start": c0, "end": c1, "text": chunk["text"]})
-        progress("Konuşmalar yazıya dökülüyor", 0.45 + 0.35 * min(end_s / total, 1.0))
+        progress(messages.msg("Transcribing speech", "Konuşmalar yazıya dökülüyor"), 0.45 + 0.35 * min(end_s / total, 1.0))
     return words, language or "tr"
 
 
@@ -395,7 +403,12 @@ def transcribe(wave, language, model_name, beam_size=5, vad=False, device="auto"
                 if d != "cpu":
                     traceback.print_exc()
                     continue
-                raise RuntimeError(f"Transkript modeli yüklenemedi ({model_name}): {error}") from error
+                raise RuntimeError(
+                    messages.msg(
+                        f"Transcript model could not be loaded ({model_name}): {error}",
+                        f"Transkript modeli yüklenemedi ({model_name}): {error}",
+                    )
+                ) from error
 
     model = cached(f"whisper:{model_name}:{dev}:{compute_type}", build)
     if model is None:
@@ -417,7 +430,7 @@ def transcribe(wave, language, model_name, beam_size=5, vad=False, device="auto"
     for segment in segments:
         for w in segment.words or []:
             words.append({"start": float(w.start), "end": float(w.end), "text": w.word})
-        progress("Konuşmalar yazıya dökülüyor", 0.45 + 0.35 * min(segment.end / total, 1.0))
+        progress(messages.msg("Transcribing speech", "Konuşmalar yazıya dökülüyor"), 0.45 + 0.35 * min(segment.end / total, 1.0))
     return words, info.language
 
 
@@ -647,7 +660,7 @@ def cluster_lines(wave, lines, num_speakers, options, clean_waves=None):
         if piece is None or len(piece) == 0:
             piece = clip(wave, line["start"], line["end"])
         vectors.append(embed(piece, options["embeddingModel"]))
-        progress("Karakterler ayrılıyor", 0.80 + 0.15 * (index + 1) / len(lines))
+        progress(messages.msg("Separating characters", "Karakterler ayrılıyor"), 0.80 + 0.15 * (index + 1) / len(lines))
     vectors = np.stack(vectors)
 
     lengths = np.array([l["end"] - l["start"] for l in lines])
@@ -727,7 +740,7 @@ def load_pipeline(name, device="auto"):
         source = os.path.join(name, "config.yaml") if os.path.isdir(name) else name
         pipeline = Pipeline.from_pretrained(source)
         if pipeline is None:
-            raise RuntimeError(f"Modele erişilemiyor: {name}")
+            raise RuntimeError(messages.msg(f"Model is unreachable: {name}", f"Modele erişilemiyor: {name}"))
         if dev != "cpu":
             try:
                 pipeline.to(torch.device(dev))
@@ -751,7 +764,7 @@ def pipeline_turns(wave, num_speakers, repo, device="auto"):
     turns = lambda annotation: [(t.start, t.end, name) for t, _, name in annotation.itertracks(yield_label=True)]
     found = turns(single), turns(everyone)
     if not found[1]:
-        raise RuntimeError("Model hiç konuşmacı bulamadı.")
+        raise RuntimeError(messages.msg("The model found no speakers.", "Model hiç konuşmacı bulamadı."))
     return found
 
 
@@ -935,9 +948,14 @@ def diarized_lines(wave, words, language, model, beam_size, num_speakers, option
     try:
         single, everyone = pipeline_turns(wave, num_speakers, repo, device)
     except Exception as error:
-        raise RuntimeError(f"Ayırma hattı kullanılamıyor ({repo}): {error}") from error
+        raise RuntimeError(
+            messages.msg(
+                f"Diarization pipeline is unusable ({repo}): {error}",
+                f"Ayırma hattı kullanılamıyor ({repo}): {error}",
+            )
+        ) from error
     labels = label_words(words, single)
-    progress("Aynı anda konuşmalar ayrılıyor", 0.85)
+    progress(messages.msg("Separating simultaneous speech", "Aynı anda konuşmalar ayrılıyor"), 0.85)
     words, labels = split_overlaps(
         wave, words, labels, single, everyone, model, language, beam_size, options["embeddingModel"], options
     )
@@ -957,7 +975,12 @@ def assign_characters(wave, lines, num_speakers, options, clean_waves=None):
         try:
             labels = pipeline_labels(wave, lines, num_speakers, pipeline, options.get("device", "auto"))
         except Exception as error:
-            raise RuntimeError(f"Ayırma hattı kullanılamıyor ({pipeline}): {error}") from error
+            raise RuntimeError(
+                messages.msg(
+                    f"Diarization pipeline is unusable ({pipeline}): {error}",
+                    f"Ayırma hattı kullanılamıyor ({pipeline}): {error}",
+                )
+            ) from error
         method = pipeline
     else:
         labels = cluster_lines(wave, lines, num_speakers, options, clean_waves=clean_waves)
@@ -1024,7 +1047,7 @@ def build_references(project_dir, lines, model, separator):
 
 
 def finish_characters(project_dir, lines, method, options):
-    progress("Karakter sesleri çıkarılıyor", 0.9)
+    progress(messages.msg("Extracting character voices", "Karakter sesleri çıkarılıyor"), 0.9)
     characters, warning = build_references(
         project_dir, lines, options["embeddingModel"], options["separatorModel"]
     )
@@ -1039,27 +1062,27 @@ def cmd_analyze(projectDir, numSpeakers=0, language="", model="large-v3-turbo", 
     dev = device or options.get("device", "auto")
     options["device"] = dev
 
-    progress("Arka plan sesi ayrıştırılıyor", 0.05)
+    progress(messages.msg("Separating background audio", "Arka plan sesi ayrıştırılıyor"), 0.05)
     separate(project_dir / "audio.wav", project_dir, device=dev)
 
-    progress("Konuşmalar yazıya dökülüyor", 0.45)
+    progress(messages.msg("Transcribing speech", "Konuşmalar yazıya dökülüyor"), 0.45)
     wave = read_mono(project_dir / "vocals.wav")
     words, detected = transcribe(wave, language, model, beamSize, vad, device=dev)
     base_lines = split_lines(words)
     if not base_lines:
-        raise RuntimeError("Dosyada konuşma bulunamadı.")
+        raise RuntimeError(messages.msg("No speech found in the file.", "Dosyada konuşma bulunamadı."))
     for index, line in enumerate(base_lines):
         line["id"] = f"l{index + 1}"
 
     if options["pipeline"]:
         # Speakers first, then the words are handed to them: a line never mixes two people.
-        progress("Karakterler ayrılıyor", 0.75)
+        progress(messages.msg("Separating characters", "Karakterler ayrılıyor"), 0.75)
         lines = diarized_lines(wave, words, detected, model, beamSize, numSpeakers, options)
         method = options["pipeline"]
     else:
-        progress("Aynı anda konuşmalar taranıyor", 0.72)
+        progress(messages.msg("Scanning for simultaneous speech", "Aynı anda konuşmalar taranıyor"), 0.72)
         lines, clean_waves = transcribe_overlaps(wave, base_lines, detected, model, beamSize, dev, options)
-        progress("Karakterler ayrılıyor", 0.80)
+        progress(messages.msg("Separating characters", "Karakterler ayrılıyor"), 0.80)
         method = assign_characters(wave, lines, numSpeakers, options, clean_waves=clean_waves)
     return {"language": detected, **finish_characters(project_dir, lines, method, options)}
 
@@ -1068,7 +1091,7 @@ def cmd_recluster(projectDir, lines, numSpeakers=0, diarize=None):
     """Find the characters again, keeping the transcript."""
     project_dir = Path(projectDir)
     options = {**DIARIZE_DEFAULTS, **(diarize or {})}
-    progress("Karakterler ayrılıyor", 0.05)
+    progress(messages.msg("Separating characters", "Karakterler ayrılıyor"), 0.05)
     wave = read_mono(project_dir / "vocals.wav")
     method = assign_characters(wave, lines, numSpeakers, options)
     return finish_characters(project_dir, lines, method, options)
@@ -1125,7 +1148,7 @@ def cmd_match(projectDir, audio):
     model, prints = voiceprints(Path(projectDir))
     wave = _speech_only(read_mono(audio))
     if len(wave) < SR // 2:
-        raise RuntimeError("Kayıtta yeterli konuşma yok.")
+        raise RuntimeError(messages.msg("Not enough speech in the recording.", "Kayıtta yeterli konuşma yok."))
     voice = embed(wave, model)
     # Rank by raw cosine before calibration, so the order stays exact.
     ranked = sorted(((float(np.dot(voice, np.array(p))), cid) for cid, p in prints.items()), reverse=True)
@@ -1155,16 +1178,18 @@ def cmd_bounds(audio):
 def cmd_convert(source, reference, output, engine="openvoice"):
     """Speak the source performance with the voice of the reference clip."""
     if engine not in VC_MODELS:
-        raise RuntimeError(f"Bilinmeyen dönüştürme motoru: {engine}")
+        raise RuntimeError(
+            messages.msg(f"Unknown voice conversion engine: {engine}", f"Bilinmeyen dönüştürme motoru: {engine}")
+        )
 
     def build():
         from TTS.api import TTS
 
         return TTS(VC_MODELS[engine], progress_bar=False)
 
-    progress("Ses modeli hazırlanıyor", 0.2)
+    progress(messages.msg("Preparing voice model", "Ses modeli hazırlanıyor"), 0.2)
     tts = cached(f"vc:{engine}", build)
-    progress("Ses dönüştürülüyor", 0.6)
+    progress(messages.msg("Converting voice", "Ses dönüştürülüyor"), 0.6)
     tts.voice_conversion_to_file(source_wav=source, target_wav=reference, file_path=output)
     return {"output": output}
 
@@ -1177,6 +1202,7 @@ def main():
         try:
             request = json.loads(raw)
             _request_id = request["id"]
+            messages.set_language(request.get("lang"))
             handler = globals()[f"cmd_{request['cmd']}"]
             send({"id": _request_id, "result": handler(**request.get("args", {}))})
         except Exception as error:

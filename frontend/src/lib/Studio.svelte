@@ -1,4 +1,4 @@
-bu <script lang="ts">
+<script lang="ts">
   import { onMount, untrack } from "svelte";
   import type { Line } from "../../bindings/voicecast/internal/studio";
   import Booth from "./Booth.svelte";
@@ -7,6 +7,7 @@ bu <script lang="ts">
   import Script from "./Script.svelte";
   import Waveform from "./Waveform.svelte";
   import { app, character, clock, media } from "./app.svelte";
+  import { t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   let { onreanalyze }: { onreanalyze: () => void } = $props();
@@ -105,7 +106,7 @@ bu <script lang="ts">
       {#if player.solo}
         <button class="solo" onclick={() => { player.pause(); player.endSolo(); }}>
           <span class="dot" style:background={character(player.solo)?.color}></span>
-          Yalnız {character(player.solo)?.name} duyuluyor
+          {t(`Only ${character(player.solo)?.name} can be heard`, `Yalnız ${character(player.solo)?.name} duyuluyor`)}
           <Icon name="x" />
         </button>
       {/if}
@@ -115,11 +116,11 @@ bu <script lang="ts">
     </div>
 
     <div class="row transport">
-      <button class="icon quiet" onclick={() => step(-1)} aria-label="Önceki replik"><Icon name="skip-back-fill" /></button>
-      <button class="icon primary" onclick={() => player.toggle()} aria-label={player.playing ? "Duraklat" : "Oynat"}>
+      <button class="icon quiet" onclick={() => step(-1)} aria-label={t("Previous line", "Önceki replik")}><Icon name="skip-back-fill" /></button>
+      <button class="icon primary" onclick={() => player.toggle()} aria-label={player.playing ? t("Pause", "Duraklat") : t("Play", "Oynat")}>
         <Icon name={player.playing ? "pause-fill" : "play-fill"} />
       </button>
-      <button class="icon quiet" onclick={() => step(1)} aria-label="Sonraki replik"><Icon name="skip-forward-fill" /></button>
+      <button class="icon quiet" onclick={() => step(1)} aria-label={t("Next line", "Sonraki replik")}><Icon name="skip-forward-fill" /></button>
       <input
         class="grow"
         type="range"
@@ -128,10 +129,10 @@ bu <script lang="ts">
         step="0.01"
         value={player.time}
         oninput={(e) => player.seek(Number(e.currentTarget.value))}
-        aria-label="Zaman"
+        aria-label={t("Time", "Zaman")}
       />
       <span class="num time">{clock(player.time)} / {clock(app.project!.duration)}</span>
-      <button onclick={addLine} title="Videonun durduğu yere replik ekle"><Icon name="plus" />Replik ekle</button>
+      <button onclick={addLine} title={t("Add a line where the video is paused", "Videonun durduğu yere replik ekle")}><Icon name="plus" />{t("Add line", "Replik ekle")}</button>
     </div>
 
     <Script {selected} onselect={select} bind:draft />

@@ -22,7 +22,7 @@ func init() {
 func main() {
 	app := application.New(application.Options{
 		Name:        "VoiceCast",
-		Description: "Dublaj stüdyosu",
+		Description: "Dubbing studio",
 		Services: []application.Service{
 			application.NewService(&studio.Service{}),
 		},

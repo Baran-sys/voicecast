@@ -5,6 +5,7 @@
   import LiveWave from "./LiveWave.svelte";
   import TakeEditor from "./TakeEditor.svelte";
   import { Service, app, apply, character, clock, errorText, notify, media } from "./app.svelte";
+  import { t } from "./i18n.svelte";
   import { player } from "./player.svelte";
   import { Recorder } from "./recorder";
 
@@ -34,9 +35,9 @@
   let startedAt = 0;
 
   const line = $derived(app.project!.lines.find((l) => l.id === selected));
-  const takes = $derived(line ? app.project!.takes.filter((t) => t.lineId === line.id) : []);
+  const takes = $derived(line ? app.project!.takes.filter((item) => item.lineId === line.id) : []);
   const take = $derived(
-    takes.find((t) => t.id === takeId) ?? takes.find((t) => t.id === line?.takeId) ?? takes.at(-1),
+    takes.find((item) => item.id === takeId) ?? takes.find((item) => item.id === line?.takeId) ?? takes.at(-1),
   );
   // A take longer than its line can run into the one spoken after it.
   const spill = $derived.by(() => {
@@ -50,23 +51,23 @@
   const decibels = $derived(recentPeak > 0 ? Math.max(-60, 20 * Math.log10(recentPeak)) : -60);
   const advice = $derived.by(() => {
     if (!recording || !metered) return { text: "", level: "" as "" | "warn" | "hot" | "ok" };
-    if (recentPeak > 0.97) return { text: "Ses patlıyor, biraz uzaklaşın.", level: "hot" as const };
-    if (elapsed >= 0.8 && maxPeakDb < -52) return { text: "Ses gelmiyor — mikrofonu kontrol edin.", level: "hot" as const };
-    if (elapsed >= 0.8 && maxPeakDb < -30) return { text: "Ses çok kısık, mikrofona yaklaşın.", level: "warn" as const };
-    if (elapsed >= 0.4 && speechSeconds < 0.5) return { text: "Biraz daha konuşun (en az 0,5 sn).", level: "warn" as const };
-    if (speechSeconds >= 0.5) return { text: "Ses seviyesi iyi", level: "ok" as const };
+    if (recentPeak > 0.97) return { text: t("Audio is clipping, move back a little.", "Ses patlıyor, biraz uzaklaşın."), level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -52) return { text: t("No sound — check the microphone.", "Ses gelmiyor — mikrofonu kontrol edin."), level: "hot" as const };
+    if (elapsed >= 0.8 && maxPeakDb < -30) return { text: t("Audio is too quiet, move closer to the microphone.", "Ses çok kısık, mikrofona yaklaşın."), level: "warn" as const };
+    if (elapsed >= 0.4 && speechSeconds < 0.5) return { text: t("Speak a little more (at least 0.5 s).", "Biraz daha konuşun (en az 0,5 sn)."), level: "warn" as const };
+    if (speechSeconds >= 0.5) return { text: t("The audio level is good", "Ses seviyesi iyi"), level: "ok" as const };
     return { text: "", level: "" as const };
   });
 
   const tabs = $derived(
     [
-      { id: "original" as const, label: "Orijinal", url: line && original ? media(original) : "" },
-      { id: "raw" as const, label: "Kaydım", url: take ? media(take.raw, take.revision) : "" },
-      { id: "voice" as const, label: "Karakter sesi", url: take?.converted ? media(take.converted, take.revision) : "" },
-      { id: "final" as const, label: "Son hali", url: take ? media(take.rendered, take.revision) : "" },
+      { id: "original" as const, label: t("Original", "Orijinal"), url: line && original ? media(original) : "" },
+      { id: "raw" as const, label: t("My take", "Kaydım"), url: take ? media(take.raw, take.revision) : "" },
+      { id: "voice" as const, label: t("Character voice", "Karakter sesi"), url: take?.converted ? media(take.converted, take.revision) : "" },
+      { id: "final" as const, label: t("Final", "Son hali"), url: take ? media(take.rendered, take.revision) : "" },
     ],
   );
-  const shown = $derived(tabs.find((t) => t.id === source && t.url) ?? tabs.findLast((t) => t.url));
+  const shown = $derived(tabs.find((tab) => tab.id === source && tab.url) ?? tabs.findLast((tab) => tab.url));
   // Where in the film the shown file begins, so the picture can play along.
   const shownAt = $derived(
     !line || !shown ? null : shown.id === "original" ? line.start : take ? line.start + take.edits.offset : null,
@@ -142,21 +143,21 @@
     const lineId = line?.id ?? "";
     const result = await recorder.stop();
     if (result.duration < 0.5) {
-      notify("Kayıt çok kısa (en az 0,5 sn olmalı). Tekrar deneyin.", true);
+      notify(t("The recording is too short (it must be at least 0.5 s). Try again.", "Kayıt çok kısa (en az 0,5 sn olmalı). Tekrar deneyin."), true);
       return;
     }
     if (result.metered && (result.loudDb < -62 || result.maxPeakDb < -52)) {
-      notify("Kayıtta ses duyulmadı (seviye çok düşük). Doğru mikrofonun seçili olduğunu kontrol edin.", true);
+      notify(t("No sound was heard in the recording (the level is very low). Check that the right microphone is selected.", "Kayıtta ses duyulmadı (seviye çok düşük). Doğru mikrofonun seçili olduğunu kontrol edin."), true);
       return;
     }
     if (result.metered && result.speechSeconds < 0.25) {
-      notify("Kayıtta yeterli konuşma algılanmadı (çok kısa veya çok kısık). Tekrar deneyin.", true);
+      notify(t("Not enough speech was detected in the recording (too short or too quiet). Try again.", "Kayıtta yeterli konuşma algılanmadı (çok kısa veya çok kısık). Tekrar deneyin."), true);
       return;
     }
     if (result.metered && result.maxPeakDb < -30) {
-      notify("Ses seviyesi kısık, yükseltilerek işleniyor...");
+      notify(t("The audio level is low; processing with it boosted...", "Ses seviyesi kısık, yükseltilerek işleniyor..."));
     }
-    const project = await apply(auto ? "Kayıt dublaja hazırlanıyor" : "Kayıt kaydediliyor", () =>
+    const project = await apply(auto ? t("Preparing the recording for dubbing", "Kayıt dublaja hazırlanıyor") : t("Saving the recording", "Kayıt kaydediliyor"), () =>
       Service.SaveRecording(app.project!.id, lineId, target, result.data, auto, vcEngine),
     );
     if (project) added(project.takes.at(-1)!);
@@ -173,7 +174,7 @@
       const path = await Service.PickAudio();
       if (!path) return;
       const lineId = line?.id ?? "";
-      const project = await apply("Ses dosyası ekleniyor", () =>
+      const project = await apply(t("Adding the audio file", "Ses dosyası ekleniyor"), () =>
         Service.AddTakeFromFile(app.project!.id, lineId, target, path, auto, vcEngine),
       );
       if (project) added(project.takes.at(-1)!);
@@ -207,13 +208,13 @@
   async function use(id: string) {
     if (!line) return;
     if (id) takeId = id;
-    const updated = await apply("Ses seçiliyor", () => Service.SelectTake(app.project!.id, line.id, id));
+    const updated = await apply(t("Selecting the audio", "Ses seçiliyor"), () => Service.SelectTake(app.project!.id, line.id, id));
     if (updated) await syncMixAfterChange();
   }
 
   async function remove(id: string) {
     player.stopClip();
-    const updated = await apply("Kayıt siliniyor", () => Service.DeleteTake(app.project!.id, id));
+    const updated = await apply(t("Deleting the recording", "Kayıt siliniyor"), () => Service.DeleteTake(app.project!.id, id));
     if (updated) await syncMixAfterChange();
   }
 
@@ -256,23 +257,23 @@
     <blockquote style:--who={character(line.characterId)?.color}>
       <div class="row">
         <strong class="grow">{character(line.characterId)?.name}</strong>
-        <span class="dim num">{clock(line.start)}, {(line.end - line.start).toFixed(1)} sn</span>
+        <span class="dim num">{clock(line.start)}, {(line.end - line.start).toFixed(1)} {t("s", "sn")}</span>
       </div>
       <p>{line.text}</p>
       <div class="row line-actions">
         <button class="grow primary" disabled={recording} onclick={playCurrentLine}>
-          <Icon name="play-fill" size={13} />Kesiti oynat
+          <Icon name="play-fill" size={13} />{t("Play the segment", "Kesiti oynat")}
         </button>
         <button class="grow" disabled={recording} onclick={addFile}>
-          <Icon name="upload-simple" />Ses yükle
+          <Icon name="upload-simple" />{t("Upload audio", "Ses yükle")}
         </button>
       </div>
     </blockquote>
 
     <section class="choices">
       <div class="row">
-        <h2 class="grow">Bu aralıkta çalacak ses</h2>
-        <span class="dim small">{line.takeId ? "Değiştirilmiş" : "Orijinal"}</span>
+        <h2 class="grow">{t("Audio for this range", "Bu aralıkta çalacak ses")}</h2>
+        <span class="dim small">{line.takeId ? t("Replaced", "Değiştirilmiş") : t("Original", "Orijinal")}</span>
       </div>
       <div class="take" class:on={!line.takeId}>
         <input
@@ -281,53 +282,53 @@
           checked={!line.takeId}
           disabled={recording}
           onchange={() => use("")}
-          aria-label="Orijinal ses"
+          aria-label={t("Original audio", "Orijinal ses")}
         />
         {#if original}
           {@const origUrl = media(original)}
           <button
             class="quiet icon"
             onclick={() => player.toggleClip(origUrl, line.start)}
-            aria-label="Orijinal sesi dinle"
+            aria-label={t("Listen to the original audio", "Orijinal sesi dinle")}
           >
             <Icon name={player.clipUrl === origUrl && player.clipPlaying ? "pause-fill" : "play-fill"} size={12} />
           </button>
         {/if}
         <button class="quiet grow name" disabled={recording} onclick={() => use("")}>
-          <span class="ellipsis">Orijinal ses</span>
-          <span class="dim ellipsis">{(line.end - line.start).toFixed(1)} sn</span>
+          <span class="ellipsis">{t("Original audio", "Orijinal ses")}</span>
+          <span class="dim ellipsis">{(line.end - line.start).toFixed(1)} {t("s", "sn")}</span>
         </button>
       </div>
-      {#each takes as t, i (t.id)}
-        {@const url = media(t.rendered, t.revision)}
-        <div class="take" class:on={line.takeId === t.id}>
+      {#each takes as item, i (item.id)}
+        {@const url = media(item.rendered, item.revision)}
+        <div class="take" class:on={line.takeId === item.id}>
           <input
             type="radio"
             name="line-audio"
-            checked={line.takeId === t.id}
+            checked={line.takeId === item.id}
             disabled={recording}
-            onchange={() => use(t.id)}
-            aria-label={`Eklediğim ses ${i + 1}`}
+            onchange={() => use(item.id)}
+            aria-label={t(`My take ${i + 1}`, `Eklediğim ses ${i + 1}`)}
           />
           <button
             class="quiet icon"
-            onclick={() => player.toggleClip(url, line.start + t.edits.offset)}
-            aria-label={`Eklediğim ses ${i + 1} dinle`}
+            onclick={() => player.toggleClip(url, line.start + item.edits.offset)}
+            aria-label={t(`Listen to my take ${i + 1}`, `Eklediğim ses ${i + 1} dinle`)}
           >
             <Icon name={player.clipUrl === url && player.clipPlaying ? "pause-fill" : "play-fill"} size={12} />
           </button>
-          <button class="quiet grow name" disabled={recording} onclick={() => use(t.id)}>
-            <span class="ellipsis">Eklediğim ses {i + 1}</span>
-            <span class="dim ellipsis">{t.duration.toFixed(1)} sn{t.converted ? `, ${character(t.targetId)?.name ?? ""}` : ""}</span>
+          <button class="quiet grow name" disabled={recording} onclick={() => use(item.id)}>
+            <span class="ellipsis">{t(`My take ${i + 1}`, `Eklediğim ses ${i + 1}`)}</span>
+            <span class="dim ellipsis">{item.duration.toFixed(1)} {t("s", "sn")}{item.converted ? `, ${character(item.targetId)?.name ?? ""}` : ""}</span>
           </button>
-          <button class="quiet icon" disabled={recording} onclick={() => remove(t.id)} aria-label="Sesi sil">
+          <button class="quiet icon" disabled={recording} onclick={() => remove(item.id)} aria-label={t("Delete the audio", "Sesi sil")}>
             <Icon name="trash" />
           </button>
         </div>
       {/each}
       {#if spill > 0.15}
         <p class="advice row">
-          <Icon name="warning-circle" />Bu ses sonraki replikle {spill.toFixed(1)} sn çakışıyor.
+          <Icon name="warning-circle" />{t(`This audio overlaps the next line by ${spill.toFixed(1)} s`, `Bu ses sonraki replikle ${spill.toFixed(1)} sn çakışıyor.`)}
         </p>
       {/if}
       {#if take?.warning}
@@ -335,7 +336,7 @@
       {/if}
     </section>
   {:else}
-    <p class="dim">Dublajlamak için bir replik seçin.</p>
+    <p class="dim">{t("Select a line to dub.", "Dublajlamak için bir replik seçin.")}</p>
   {/if}
 
   <div class="deck" class:live={recording}>
@@ -343,17 +344,17 @@
       <LiveWave {peaks} />
       {#if !recording}
         <span class="idle dim">
-          {starting ? "Mikrofon açılıyor" : "Kayda başlayınca sesiniz burada görünür"}
+          {starting ? t("Starting the microphone", "Mikrofon açılıyor") : t("Your voice appears here once you start recording", "Kayda başlayınca sesiniz burada görünür")}
         </span>
       {/if}
     </div>
 
-    <div class="meter" title="Mikrofon seviyesi">
+    <div class="meter" title={t("Microphone level", "Mikrofon seviyesi")}>
       <div style:width="{recording ? ((decibels + 60) / 60) * 100 : 0}%" class:hot={decibels > -3} class:low={decibels < -30}></div>
     </div>
     <p class="status num">
       {#if recording}
-        <span>Kayıtta, {elapsed.toFixed(1)} sn</span>
+        <span>{t(`Recording, ${elapsed.toFixed(1)} s`, `Kayıtta, ${elapsed.toFixed(1)} sn`)}</span>
         {#if metered}
           <span class="dim"> · {Math.round(decibels)} dB</span>
         {/if}
@@ -361,28 +362,28 @@
           <span class="advice" class:hot={advice.level === "hot"} class:ok={advice.level === "ok"}> · {advice.text}</span>
         {/if}
       {:else}
-        <span class="dim row center"><Icon name="microphone-fill" />R kaydı başlatır/bitirir, Esc iptal eder.</span>
+        <span class="dim row center"><Icon name="microphone-fill" />{t("R starts/stops recording, Esc cancels.", "R kaydı başlatır/bitirir, Esc iptal eder.")}</span>
       {/if}
     </p>
 
-    <div class="tabs mode" role="tablist" aria-label="Yerleştirme biçimi">
+    <div class="tabs mode" role="tablist" aria-label={t("Placement mode", "Yerleştirme biçimi")}>
       <button role="tab" aria-selected={!auto} class:on={!auto} disabled={recording} onclick={() => (auto = false)}>
-        Doğrudan yerleştir
+        {t("Place directly", "Doğrudan yerleştir")}
       </button>
       <button role="tab" aria-selected={auto} class:on={auto} disabled={recording} onclick={() => (auto = true)}>
-        Karakter sesine çevir
+        {t("Convert to character voice", "Karakter sesine çevir")}
       </button>
     </div>
 
     <div class="controls">
       {#if recording}
-        <button onclick={discard}><Icon name="x" />İptal</button>
+        <button onclick={discard}><Icon name="x" />{t("Cancel", "İptal")}</button>
       {/if}
       <button
         class="mic"
         disabled={!line || starting}
         onclick={toggleRecord}
-        aria-label={recording ? "Kaydı bitir" : "Kayda başla"}
+        aria-label={recording ? t("Stop recording", "Kaydı bitir") : t("Start recording", "Kayda başla")}
       >
         <Icon name={recording ? "stop-fill" : "microphone-fill"} size={28} />
       </button>
@@ -392,9 +393,9 @@
   {#if shown}
     <section class="listen">
       <div class="tabs four" role="tablist">
-        {#each tabs as t (t.id)}
-          <button role="tab" aria-selected={shown.id === t.id} class:on={shown.id === t.id} disabled={!t.url} onclick={() => (source = t.id)}>
-            {t.label}
+        {#each tabs as tab (tab.id)}
+          <button role="tab" aria-selected={shown.id === tab.id} class:on={shown.id === tab.id} disabled={!tab.url} onclick={() => (source = tab.id)}>
+            {tab.label}
           </button>
         {/each}
       </div>
@@ -403,49 +404,49 @@
       {/key}
       {#if take && line}
         <div class="row">
-          <button class="grow" onclick={watchOriginal}><Icon name="film-strip" />Orijinal sahne</button>
-          <button class="grow primary" onclick={watch}><Icon name="user-sound" />Değişmiş sahne</button>
+          <button class="grow" onclick={watchOriginal}><Icon name="film-strip" />{t("Original scene", "Orijinal sahne")}</button>
+          <button class="grow primary" onclick={watch}><Icon name="user-sound" />{t("Dubbed scene", "Değişmiş sahne")}</button>
         </div>
       {/if}
     </section>
   {/if}
 
   <details>
-    <summary><Icon name="user-sound" />Dönüştürme ayarları</summary>
+    <summary><Icon name="user-sound" />{t("Conversion settings", "Dönüştürme ayarları")}</summary>
     <div class="settings">
-      <label for="target">Hedef ses</label>
+      <label for="target">{t("Target voice", "Hedef ses")}</label>
       <select id="target" bind:value={target}>
-        <option value="">Repliğin karakteri</option>
+        <option value="">{t("The line's character", "Repliğin karakteri")}</option>
         {#each voices as c (c.id)}
           <option value={c.id}>{c.name}</option>
         {/each}
       </select>
-      <label for="engine">Yöntem</label>
+      <label for="engine">{t("Method", "Yöntem")}</label>
       <select id="engine" bind:value={vcEngine}>
-        <option value="knnvc">kNN-VC: hedefe en yakın tını</option>
-        <option value="openvoice">OpenVoice: oyunculuğu korur</option>
+        <option value="knnvc">{t("kNN-VC: timbre closest to the target", "kNN-VC: hedefe en yakın tını")}</option>
+        <option value="openvoice">{t("OpenVoice: preserves the acting", "OpenVoice: oyunculuğu korur")}</option>
         <option value="freevc">FreeVC</option>
       </select>
     </div>
   </details>
 
   <details>
-    <summary><Icon name="microphone-fill" />Kayıt ayarları</summary>
+    <summary><Icon name="microphone-fill" />{t("Recording settings", "Kayıt ayarları")}</summary>
     <div class="settings">
-      <label for="mic">Mikrofon</label>
+      <label for="mic">{t("Microphone", "Mikrofon")}</label>
       <select id="mic" bind:value={deviceId}>
-        <option value="">Sistem varsayılanı</option>
+        <option value="">{t("System default", "Sistem varsayılanı")}</option>
         {#each devices as d (d.deviceId)}
           <option value={d.deviceId}>{d.label}</option>
         {/each}
       </select>
     </div>
-    <label class="row"><input type="checkbox" bind:checked={autoGain} />Mikrofon seviyesini otomatik ayarla</label>
+    <label class="row"><input type="checkbox" bind:checked={autoGain} />{t("Set the microphone level automatically", "Mikrofon seviyesini otomatik ayarla")}</label>
   </details>
 
   {#if take}
     <details>
-      <summary><Icon name="sliders-horizontal" />Sesi düzenle</summary>
+      <summary><Icon name="sliders-horizontal" />{t("Edit the audio", "Sesi düzenle")}</summary>
       <TakeEditor {take} {vcEngine} />
     </details>
   {/if}

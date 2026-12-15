@@ -20,7 +20,7 @@ func (p *Project) addCharacter() string {
 	}
 	id := "c" + strconv.Itoa(n)
 	p.Characters = append(p.Characters, Character{
-		ID: id, Name: fmt.Sprintf("Karakter %d", n),
+		ID: id, Name: fmt.Sprintf(msg("Character %d", "Karakter %d"), n),
 		Color: characterColors[(n-1)%len(characterColors)],
 	})
 	return id
@@ -43,16 +43,16 @@ func (s *Service) SaveLine(id string, line Line) (*Project, error) {
 	var refit []string     // takes stretched to a length that changed
 	p, err := s.store.update(id, func(p *Project) error {
 		if !p.Analyzed {
-			return errors.New("önce dosyayı analiz edin")
+			return errors.New(msg("analyze the file first", "önce dosyayı analiz edin"))
 		}
 		line.Start, line.End = max(0, line.Start), min(line.End, p.Duration)
 		if line.End-line.Start < minLineSeconds {
-			return errors.New("bitiş, başlangıçtan en az 0,2 saniye sonra ve dosyanın içinde olmalı")
+			return errors.New(msg("the end must be at least 0.2 seconds after the start and inside the file", "bitiş, başlangıçtan en az 0,2 saniye sonra ve dosyanın içinde olmalı"))
 		}
 		if line.CharacterID == "" {
 			line.CharacterID = p.addCharacter()
 		} else if p.character(line.CharacterID) == nil {
-			return errors.New("karakter bulunamadı")
+			return errors.New(msg("character not found", "karakter bulunamadı"))
 		}
 		line.Text = strings.TrimSpace(line.Text)
 
@@ -63,7 +63,7 @@ func (s *Service) SaveLine(id string, line Line) (*Project, error) {
 		} else {
 			old := p.line(line.ID)
 			if old == nil {
-				return errors.New("satır bulunamadı")
+				return errors.New(msg("line not found", "satır bulunamadı"))
 			}
 			voicesChanged = old.Start != line.Start || old.End != line.End || old.CharacterID != line.CharacterID
 			if math.Abs((old.End-old.Start)-(line.End-line.Start)) > 0.001 {
@@ -93,7 +93,7 @@ func (s *Service) DeleteLine(id, lineID string) (*Project, error) {
 	var refit []string
 	_, err := s.store.update(id, func(p *Project) error {
 		if p.line(lineID) == nil {
-			return errors.New("satır bulunamadı")
+			return errors.New(msg("line not found", "satır bulunamadı"))
 		}
 		p.Lines = slices.DeleteFunc(p.Lines, func(l Line) bool { return l.ID == lineID })
 		for i := range p.Takes {
@@ -129,7 +129,7 @@ func (s *Service) SwapVoices(id, lineID string) (*Project, error) {
 	_, err := s.store.update(id, func(p *Project) error {
 		l := p.line(lineID)
 		if l == nil {
-			return errors.New("satır bulunamadı")
+			return errors.New(msg("line not found", "satır bulunamadı"))
 		}
 		swapped, found := l.Swapped, false
 		for i := range p.Lines {
@@ -140,7 +140,7 @@ func (s *Service) SwapVoices(id, lineID string) (*Project, error) {
 			}
 		}
 		if !found {
-			return errors.New("bu replik başka bir karakterle aynı anda değil")
+			return errors.New(msg("this line does not overlap another character", "bu replik başka bir karakterle aynı anda değil"))
 		}
 		l.Swapped = !swapped
 		return nil

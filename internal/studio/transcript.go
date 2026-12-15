@@ -57,7 +57,7 @@ func transcriptText(p *Project, characterIDs []string) string {
 	for _, l := range chosen {
 		text := strings.Join(strings.Fields(l.Text), " ") // one line per entry
 		if text == "" {
-			text = "(metin yok)"
+			text = msg("(no text)", "(metin yok)")
 		}
 		fmt.Fprintf(&out, "[%s - %s] ", clockStamp(l.Start), clockStamp(l.End))
 		if len(names) != 1 {
@@ -83,22 +83,22 @@ func (s *Service) ExportTranscript(id string, characterIDs []string, separate bo
 	}
 	for _, cid := range characterIDs {
 		if p.character(cid) == nil {
-			return "", fmt.Errorf("karakter bulunamadı: %s", cid)
+			return "", fmt.Errorf(msg("character not found: %s", "karakter bulunamadı: %s"), cid)
 		}
 	}
 	if separate {
 		parent, err := application.Get().Dialog.OpenFile().
-			SetTitle("Metinlerin kaydedileceği klasör").
+			SetTitle(msg("Folder to save the transcripts in", "Metinlerin kaydedileceği klasör")).
 			CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).
 			PromptForSingleSelection()
 		if err != nil || parent == "" {
 			return "", err
 		}
-		folder := filepath.Join(parent, unsafeName.Replace(p.Name)+" metinler")
+		folder := filepath.Join(parent, unsafeName.Replace(p.Name)+msg(" scripts", " metinler"))
 		return folder, writeTranscripts(p, characterIDs, folder)
 	}
 
-	name := p.Name + " metin.txt"
+	name := p.Name + msg(" script.txt", " metin.txt")
 	if len(characterIDs) == 1 {
 		name = p.Name + " " + p.character(characterIDs[0]).Name + ".txt"
 	}

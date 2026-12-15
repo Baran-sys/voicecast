@@ -454,7 +454,7 @@ func TestTranscriptText(t *testing.T) {
 	all := "sahne\n\n" +
 		"[00:00.00 - 00:01.50] Ali: Merhaba\n" +
 		"[00:03.50 - 00:04.25] Ayşe: Evet. Tamam.\n" +
-		"[1:02:05.50 - 1:02:07.00] Ali: (metin yok)\n"
+		"[1:02:05.50 - 1:02:07.00] Ali: (no text)\n"
 	if got := transcriptText(p, nil); got != all {
 		t.Fatalf("all lines:\n%s\nwant:\n%s", got, all)
 	}
@@ -470,7 +470,7 @@ func TestTranscriptText(t *testing.T) {
 	two := "sahne\nAli, Ayşe\n\n" +
 		"[00:00.00 - 00:01.50] Ali: Merhaba\n" +
 		"[00:03.50 - 00:04.25] Ayşe: Evet. Tamam.\n" +
-		"[1:02:05.50 - 1:02:07.00] Ali: (metin yok)\n"
+		"[1:02:05.50 - 1:02:07.00] Ali: (no text)\n"
 	if got := transcriptText(p, []string{"c1", "c2"}); got != two {
 		t.Fatalf("two characters:\n%s\nwant:\n%s", got, two)
 	}
@@ -728,7 +728,7 @@ func TestAddedCharacterWaitsForLines(t *testing.T) {
 		t.Fatalf("added %q", id)
 	}
 	added := p.character("c2")
-	if added == nil || !added.Added || added.Name != "Karakter 2" || added.Color == "" {
+	if added == nil || !added.Added || added.Name != "Character 2" || added.Color == "" {
 		t.Fatalf("added character: %+v", added)
 	}
 

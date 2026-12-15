@@ -4,6 +4,7 @@
   import type { Character } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import { Service, app, apply, clock, notify } from "./app.svelte";
+  import { plural, t } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // from: the character whose lines go; onclose closes the sheet.
@@ -41,14 +42,14 @@
     const whole = chosen.length === moving;
     player.pause();
     player.endSolo();
-    const project = await apply("Replikler taşınıyor", () =>
+    const project = await apply(t("Moving lines", "Replikler taşınıyor"), () =>
       whole
         ? Service.MoveLines(app.project!.id, from.id, target.id)
         : Service.MoveSelectedLines(app.project!.id, target.id, chosen),
     );
     if (!project) return;
     player.refresh();
-    notify(`Taşındı: ${chosen.length} replik → ${target.name}`);
+    notify(t(`Moved: ${chosen.length} ${plural(chosen.length, "line", "lines", "replik")} → ${target.name}`, `Taşındı: ${chosen.length} replik → ${target.name}`));
     picked = [];
     // The sheet closes itself when this character has no line left.
   }
@@ -60,17 +61,17 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="overlay" role="dialog" aria-modal="true" aria-label="Replikleri taşı">
+<div class="overlay" role="dialog" aria-modal="true" aria-label={t("Move lines", "Replikleri taşı")}>
   <div class="sheet">
     <header class="row">
       <span class="dot" style:background={from.color}></span>
-      <h1>Replikleri taşı</h1>
+      <h1>{t("Move lines", "Replikleri taşı")}</h1>
       <span class="dim ellipsis grow">{from.name}</span>
-      <button class="quiet icon" onclick={onclose} aria-label="Kapat"><Icon name="x" /></button>
+      <button class="quiet icon" onclick={onclose} aria-label={t("Close", "Kapat")}><Icon name="x" /></button>
     </header>
 
     <div class="body">
-      <p>Hangi karaktere geçsin?</p>
+      <p>{t("Which character should they go to?", "Hangi karaktere geçsin?")}</p>
 
       {#if targets.length}
         <div class="row chips">
@@ -78,24 +79,28 @@
             <button class="chip" class:on={into === c.id} onclick={() => (into = c.id)} aria-pressed={into === c.id}>
               <span class="dot" style:background={c.color}></span>
               {c.name}
-              <span class="dim num" title="{count(c.id)} repliği var">{count(c.id)} replik</span>
+              <span class="dim num" title={t(`${count(c.id)} ${plural(count(c.id), "line", "lines", "replik")}`, `${count(c.id)} repliği var`)}
+                >{t(`${count(c.id)} ${plural(count(c.id), "line", "lines", "replik")}`, `${count(c.id)} replik`)}</span
+              >
             </button>
           {/each}
         </div>
       {:else}
         <p class="dim">
-          Taşımak için başka bir karakter yok. Repliğin altındaki karakter seçicisinden "Yeni karakter" seçerek bir tane
-          oluşturabilirsiniz.
+          {t(
+            'There is no other character to move to. Choose "New character" in the character picker under a line to create one.',
+            'Taşımak için başka bir karakter yok. Repliğin altındaki karakter seçicisinden "Yeni karakter" seçerek bir tane oluşturabilirsiniz.',
+          )}
         </p>
       {/if}
 
       <div class="row head">
         <label class="row tick">
           <input type="checkbox" bind:this={allBox} checked={all} onchange={toggleAll} />
-          Tümünü seç
+          {t("Select all", "Tümünü seç")}
         </label>
         <span class="grow"></span>
-        <span class="dim num">{moving} replik</span>
+        <span class="dim num">{t(`${moving} ${plural(moving, "line", "lines", "replik")}`, `${moving} replik`)}</span>
       </div>
 
       <ul>
@@ -104,30 +109,33 @@
             <label class="pick">
               <input type="checkbox" checked={picked.includes(l.id)} onchange={() => toggle(l.id)} />
               <span class="time num dim">{clock(l.start)}</span>
-              <span class="text" class:none={!l.text}>{l.text || "(metin yok)"}</span>
+              <span class="text" class:none={!l.text}>{l.text || t("(no text)", "(metin yok)")}</span>
             </label>
           </li>
         {/each}
       </ul>
 
       <p class="dim note">
-        Seçtiklerinin sesi yeni karakter için yeniden çıkarılır. Bu karaktere replik kalmazsa listeden kalkar.
+        {t(
+          "The voice of the selected lines is generated again for the new character. If no line remains with this character, it is removed from the list.",
+          "Seçtiklerinin sesi yeni karakter için yeniden çıkarılır. Bu karaktere replik kalmazsa listeden kalkar.",
+        )}
       </p>
     </div>
 
     <footer class="row">
       <span class="grow"></span>
-      <button class="quiet" onclick={onclose}>Vazgeç</button>
+      <button class="quiet" onclick={onclose}>{t("Cancel", "Vazgeç")}</button>
       {#if picked.length}
         <button class="quiet" onclick={() => move(lines.map((l) => l.id))} disabled={!target || !!app.busy}>
-          Tümünü taşı
+          {t("Move all", "Tümünü taşı")}
         </button>
         <button class="primary" onclick={() => move(picked)} disabled={!target || !!app.busy}>
-          <Icon name="arrows-left-right" />Seçilenleri taşı ({picked.length})
+          <Icon name="arrows-left-right" />{t("Move selected", "Seçilenleri taşı")} ({picked.length})
         </button>
       {:else}
         <button class="primary" onclick={() => move(lines.map((l) => l.id))} disabled={!target || !!app.busy}>
-          <Icon name="arrows-left-right" />Tümünü taşı ({moving})
+          <Icon name="arrows-left-right" />{t("Move all", "Tümünü taşı")} ({moving})
         </button>
       {/if}
     </footer>

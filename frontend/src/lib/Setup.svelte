@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import { Service, app, asProject, clock, errorText, notify, run } from "./app.svelte";
-  import { LANGUAGES, type LocalModel } from "./models";
+  import { LANGUAGES, languageLabel, type LocalModel } from "./models";
+  import { t } from "./i18n.svelte";
 
   let {
     range,
@@ -34,8 +35,11 @@
 
   const sentence = $derived(
     whole
-      ? `Dosyanın tamamı (${clock(total)}) analiz edilir.`
-      : `Dosyanın ${clock(part.start)} – ${clock(part.end)} arası (${clock(part.end - part.start)}) analiz edilir.`,
+      ? t(`The whole file (${clock(total)}) is analyzed.`, `Dosyanın tamamı (${clock(total)}) analiz edilir.`)
+      : t(
+          `The part of the file from ${clock(part.start)} to ${clock(part.end)} (${clock(part.end - part.start)}) is analyzed.`,
+          `Dosyanın ${clock(part.start)} – ${clock(part.end)} arası (${clock(part.end - part.start)}) analiz edilir.`,
+        ),
   );
 
   // Start from the project's own installed model when re-analyzing, else saved settings.
@@ -59,7 +63,7 @@
 
   async function analyze() {
     const project = await run(
-      "Analiz başlıyor",
+      t("Starting analysis", "Analiz başlıyor"),
       () => Service.Analyze(app.project!.id, speakers, language, model, part.start, part.end),
       true,
     );
@@ -74,52 +78,69 @@
   <div class="box">
     <Icon name={hasVideo ? "file-video" : "file-audio"} size={34} />
     <h1 class="ellipsis">{app.project!.name}</h1>
-    <p class="dim">{sentence} Arka plan sesi ayrılır, konuşmalar yazıya dökülür ve karakterler bulunur.</p>
+    <p class="dim">
+      {sentence}
+      {t(
+        "The background sound is separated, the speech is transcribed and the characters are found.",
+        "Arka plan sesi ayrılır, konuşmalar yazıya dökülür ve karakterler bulunur.",
+      )}
+    </p>
 
     <div class="fields">
-      <label for="speakers">Karakter sayısı</label>
+      <label for="speakers">{t("Number of characters", "Karakter sayısı")}</label>
       <select id="speakers" bind:value={speakers}>
-        <option value={0}>Otomatik bul</option>
+        <option value={0}>{t("Detect automatically", "Otomatik bul")}</option>
         {#each Array.from({ length: 12 }, (_, i) => i + 1) as n}
           <option value={n}>{n}</option>
         {/each}
       </select>
 
-      <label for="language">Konuşma dili</label>
+      <label for="language">{t("Speech language", "Konuşma dili")}</label>
       <select id="language" bind:value={language}>
         {#each LANGUAGES as l (l.id)}
-          <option value={l.id}>{l.label}</option>
+          <option value={l.id}>{languageLabel(l.id)}</option>
         {/each}
       </select>
 
-      <label for="model">Transkript modeli</label>
+      <label for="model">{t("Transcript model", "Transkript modeli")}</label>
       <select id="model" bind:value={model}>
         {#each models as m (m.id)}
           <option value={m.id}>{m.name}</option>
         {/each}
         {#if model && !models.some((m) => m.id === model)}
-          <option value={model}>{model} (indirilecek)</option>
+          <option value={model}>{model} {t("(will be downloaded)", "(indirilecek)")}</option>
         {/if}
       </select>
     </div>
     <div class="row">
       <button class="quiet" onclick={() => (app.settingsOpen = true)}>
-        <Icon name="gear-six" />Model ayarları
+        <Icon name="gear-six" />{t("Model settings", "Model ayarları")}
       </button>
-      <button class="quiet" onclick={onback} disabled={!!app.busy}><Icon name="arrows-left-right" />Aralığı değiştir</button>
+      <button class="quiet" onclick={onback} disabled={!!app.busy}
+        ><Icon name="arrows-left-right" />{t("Change range", "Aralığı değiştir")}</button
+      >
     </div>
 
     {#if app.project!.analyzed}
-      <p class="warn row"><Icon name="warning-circle" />Yeniden analiz, bu projedeki tüm kayıtları ve düzeltmeleri siler.</p>
+      <p class="warn row">
+        <Icon name="warning-circle" />{t(
+          "Re-analyzing deletes all recordings and edits in this project.",
+          "Yeniden analiz, bu projedeki tüm kayıtları ve düzeltmeleri siler.",
+        )}
+      </p>
     {/if}
 
     <div class="row">
-      {#if oncancel}<button onclick={oncancel}>Vazgeç</button>{/if}
+      {#if oncancel}<button onclick={oncancel}>{t("Cancel", "Vazgeç")}</button>{/if}
       <button class="primary grow" onclick={analyze}>
-        <Icon name="waveform" />{app.project!.analyzed ? "Sil ve yeniden analiz et" : "Analiz et"}
+        <Icon name="waveform" />{app.project!.analyzed
+          ? t("Delete and analyze again", "Sil ve yeniden analiz et")
+          : t("Analyze", "Analiz et")}
       </button>
     </div>
-    <p class="dim small">İlk analizde modeller indirilir, bu birkaç dakika sürebilir.</p>
+    <p class="dim small">
+      {t("Models are downloaded on the first analysis; this can take a few minutes.", "İlk analizde modeller indirilir, bu birkaç dakika sürebilir.")}
+    </p>
   </div>
 </div>
 

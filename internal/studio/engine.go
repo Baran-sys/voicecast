@@ -36,7 +36,7 @@ func (e *engine) start() (io.Writer, *bufio.Reader, error) {
 		return e.stdin, e.stdout, nil
 	}
 	if _, err := os.Stat(e.python); err != nil {
-		return nil, nil, fmt.Errorf("Python ortamı bulunamadı (%s). README'deki kurulum adımlarını çalıştırın", e.python)
+		return nil, nil, fmt.Errorf(msg("Python environment not found (%s). Run the setup steps in the README", "Python ortamı bulunamadı (%s). README'deki kurulum adımlarını çalıştırın"), e.python)
 	}
 
 	logFile, err := os.Create(e.logTo)
@@ -55,7 +55,7 @@ func (e *engine) start() (io.Writer, *bufio.Reader, error) {
 		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf("ses motoru başlatılamadı: %w", err)
+		return nil, nil, fmt.Errorf(msg("audio engine could not be started: %w", "ses motoru başlatılamadı: %w"), err)
 	}
 	e.cmd, e.stdin, e.stdout = cmd, stdin, bufio.NewReader(stdout)
 	return e.stdin, e.stdout, nil
@@ -82,20 +82,20 @@ func (e *engine) request(command string, args any, result any, onProgress progre
 		return err
 	}
 	e.nextID++
-	line, err := json.Marshal(map[string]any{"id": e.nextID, "cmd": command, "args": args})
+	line, err := json.Marshal(map[string]any{"id": e.nextID, "cmd": command, "args": args, "lang": language()})
 	if err != nil {
 		return err
 	}
 	if _, err := stdin.Write(append(line, '\n')); err != nil {
 		e.stop()
-		return fmt.Errorf("ses motoruna ulaşılamadı: %w", err)
+		return fmt.Errorf(msg("audio engine is unreachable: %w", "ses motoruna ulaşılamadı: %w"), err)
 	}
 
 	for {
 		reply, err := stdout.ReadBytes('\n')
 		if err != nil {
 			e.stop()
-			return fmt.Errorf("ses motoru durdu. Ayrıntılar: %s", e.logTo)
+			return fmt.Errorf(msg("audio engine stopped. Details: %s", "ses motoru durdu. Ayrıntılar: %s"), e.logTo)
 		}
 		var message struct {
 			ID       int             `json:"id"`
