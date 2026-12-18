@@ -536,7 +536,7 @@ func applyMacUpdate(dmgPath, exePath string, quit func()) error {
 		os.Remove(dmgPath)
 		return errors.New(msg("could not create DMG mount directory", "DMG bağlama klasörü oluşturulamadı"))
 	}
-	defer os.RemoveAll(mntDir)
+	defer os.Remove(mntDir)
 
 	if out, err := exec.Command("hdiutil", "attach", dmgPath, "-nobrowse", "-readonly", "-mountpoint", mntDir).CombinedOutput(); err != nil {
 		os.Remove(dmgPath)
@@ -625,13 +625,15 @@ func applyWindowsUpdate(newExePath, currentExePath string, quit func()) error {
 		return errors.New(msg("could not create updater script", "güncelleme betiği oluşturulamadı"))
 	}
 	scriptPath := scriptFile.Name()
+	// Note: timeout.exe fails immediately on Windows when stdin is redirected to
+	// NUL by os/exec; ping -n 2 127.0.0.1 waits ~1 s reliably without a console.
 	bat := "@echo off\r\n" +
 		"setlocal\r\n" +
 		"set \"SRC=%~1\"\r\n" +
 		"set \"DST=%~2\"\r\n" +
 		"for /L %%i in (1,1,60) do (\r\n" +
 		"    move /Y \"%SRC%\" \"%DST%\" >nul 2>&1 && goto launched\r\n" +
-		"    timeout /t 1 /nobreak >nul\r\n" +
+		"    ping -n 2 127.0.0.1 >nul 2>&1\r\n" +
 		")\r\n" +
 		"exit /b 1\r\n" +
 		":launched\r\n" +

@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -193,3 +195,91 @@ func TestAutoUpdateFirstLaunchPreference(t *testing.T) {
 		t.Fatalf("bogus autoUpdate must clean to empty: %q %v", saved.AutoUpdate, err)
 	}
 }
+
+func TestLiveGitHubReleaseDownloadAndDMGVerify(t *testing.T) {
+	if os.Getenv("VOICECAST_LIVE_UPDATE_TEST") == "" {
+		t.Skip("set VOICECAST_LIVE_UPDATE_TEST=1 to test against live GitHub Releases")
+	}
+
+	// 1) Current version 0.1.0 against live v0.1.0 release must report upToDate.
+	uCurrent := newUpdater(nil, nil)
+	uCurrent.current = "0.1.0"
+	stUp, err := uCurrent.check(false)
+	if err != nil || stUp.State != "upToDate" {
+		t.Fatalf("expected upToDate for 0.1.0, got st=%+v err=%v", stUp, err)
+	}
+
+	// 2) Older version 0.0.9 on Windows must select voicecast.exe.
+	uWin := newUpdater(nil, nil)
+	uWin.current = "0.0.9"
+	uWin.goos = "windows"
+	stWin, err := uWin.check(false)
+	if err != nil || stWin.State != "available" || uWin.asset == nil || uWin.asset.Name != "voicecast.exe" {
+		t.Fatalf("windows live check failed: st=%+v asset=%+v err=%v", stWin, uWin.asset, err)
+	}
+
+	// 3) Older version 0.0.9 on macOS with autoDownload=true must download the real
+	// voicecast.dmg from GitHub Releases, pass SHA-256 verification, mount via hdiutil,
+	// copy voicecast.app via ditto, and pass codesign verification.
+	var mu sync.Mutex
+	var maxPct float64
+	var progressEvents int
+	done := make(chan string, 1)
+
+	uMac := newUpdater(func(st UpdateStatus) {
+		mu.Lock()
+		if st.State == "downloading" {
+			progressEvents++
+			if st.Pct > maxPct {
+				maxPct = st.Pct
+			}
+		}
+		mu.Unlock()
+	}, nil)
+	uMac.current = "0.0.9"
+	uMac.goos = "darwin"
+	uMac.applyFn = func(dmgPath string) error {
+		done <- dmgPath
+		return nil
+	}
+
+	if _, err := uMac.check(true); err != nil {
+		t.Fatal(err)
+	}
+
+	var dmgPath string
+	select {
+	case dmgPath = <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatalf("timed out downloading live release: state=%+v", uMac.snapshot())
+	}
+	defer os.Remove(dmgPath)
+
+	mu.Lock()
+	t.Logf("Live download finished: events=%d, maxPct=%.2f, path=%s", progressEvents, maxPct, dmgPath)
+	mu.Unlock()
+	if progressEvents == 0 || maxPct < 0.99 {
+		t.Fatalf("expected live progress events reaching 100%%, got events=%d maxPct=%.2f", progressEvents, maxPct)
+	}
+
+	if runtime.GOOS == "darwin" {
+		mntDir := t.TempDir()
+		if out, err := exec.Command("hdiutil", "attach", dmgPath, "-nobrowse", "-readonly", "-mountpoint", mntDir).CombinedOutput(); err != nil {
+			t.Fatalf("hdiutil attach failed: %v (%s)", err, string(out))
+		}
+		defer exec.Command("hdiutil", "detach", mntDir, "-force").Run()
+
+		staged := filepath.Join(t.TempDir(), "voicecast.app")
+		if out, err := exec.Command("ditto", filepath.Join(mntDir, "voicecast.app"), staged).CombinedOutput(); err != nil {
+			t.Fatalf("ditto failed: %v (%s)", err, string(out))
+		}
+		_ = exec.Command("xattr", "-cr", staged).Run()
+		if _, err := os.Stat(filepath.Join(staged, "Contents", "MacOS", "voicecast")); err != nil {
+			t.Fatalf("staged binary missing: %v", err)
+		}
+		if out, err := exec.Command("codesign", "--verify", "--deep", "--strict", staged).CombinedOutput(); err != nil {
+			t.Fatalf("codesign verify failed on staged app: %v (%s)", err, string(out))
+		}
+	}
+}
+

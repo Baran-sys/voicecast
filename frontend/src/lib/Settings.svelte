@@ -78,7 +78,9 @@
     checkingUpdate = true;
     try {
       const st = await Service.CheckForUpdate(settings!.autoUpdate === "auto");
-      app.update = st;
+      // When autoDownload is on, the background goroutine may already have moved
+      // app.update to "downloading" via the event stream before this RPC returns.
+      app.update = await Service.UpdateStatus();
       if (st.state === "upToDate") {
         notify(t(`VoiceCast is up to date (v${st.current}).`, `Uygulama güncel (v${st.current}).`));
       } else if (st.state === "available" || st.state === "downloading") {
