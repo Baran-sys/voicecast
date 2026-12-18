@@ -8,7 +8,7 @@ A desktop dubbing studio for dubbing artists that runs locally, built with Go, [
 
 ![The VoiceCast studio in the default English interface](docs/voicecast.png)
 
-*The studio in the default English interface. Pick **Turkish** from the selector at the top right to switch the whole app to Turkish.*
+*The studio in the default English interface. Switch the interface language to **Türkçe** anytime from **Settings**.*
 
 ## Features
 

@@ -284,20 +284,32 @@
             <h2 class="row grow"><Icon name="waveform" />{t("Audio engine", "Ses motoru")}</h2>
             <span class="dim num">{engineState}</span>
           </div>
-          <p class="dim">
-            {t(
-              "VoiceCast installs its own Python runtime and ffmpeg in the app's folder. Reinstalling keeps what is already there and only fetches what is missing.",
-              "VoiceCast kendi Python ortamını ve ffmpeg'i uygulamanın klasörüne kurar. Yeniden kurmak var olanı korur, yalnızca eksikleri indirir.",
-            )}
-          </p>
-          {#if app.setup?.home}
-            <p class="dim tiny ellipsis" title={app.setup.home}>{app.setup.home}</p>
+          {#if app.setup?.managed === false}
+            <p class="dim">
+              {t(
+                "Running from the project folder's Python environment.",
+                "Proje klasöründeki Python ortamı kullanılıyor.",
+              )}
+            </p>
+            {#if app.setup?.home}
+              <p class="dim tiny ellipsis" title={app.setup.home}>{app.setup.home}</p>
+            {/if}
+          {:else}
+            <p class="dim">
+              {t(
+                "VoiceCast installs its own Python runtime and ffmpeg in the app's folder. Reinstalling keeps what is already there and only fetches what is missing.",
+                "VoiceCast kendi Python ortamını ve ffmpeg'i uygulamanın klasörüne kurar. Yeniden kurmak var olanı korur, yalnızca eksikleri indirir.",
+              )}
+            </p>
+            {#if app.setup?.home}
+              <p class="dim tiny ellipsis" title={app.setup.home}>{app.setup.home}</p>
+            {/if}
+            <div class="row">
+              <button onclick={repair}>
+                <Icon name="arrow-counter-clockwise" />{t("Reinstall / repair", "Yeniden kur / onar")}
+              </button>
+            </div>
           {/if}
-          <div class="row">
-            <button onclick={repair}>
-              <Icon name="arrow-counter-clockwise" />{t("Reinstall / repair", "Yeniden kur / onar")}
-            </button>
-          </div>
           <div class="row">
             <span class="grow">
               {t("Overlap detector (needs a Hugging Face account)", "Çakışma dedektörü (Hugging Face hesabı gerekir)")}

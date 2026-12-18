@@ -4,11 +4,11 @@
 
 Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3](https://v3.wails.io) ve Svelte 5 ile geliştirildi; tüm ses işleme doğrudan bilgisayarınızda yapılır.
 
-> **Arayüz dili:** Varsayılan olarak İngilizce. Uygulamayı Türkçe kullanmak için üst çubuktaki seçiciden **Türkçe**'yi seçin; seçim hatırlanır. İngilizce README: [README.md](README.md).
+> **Arayüz dili:** Varsayılan olarak İngilizce. Uygulamayı Türkçe kullanmak için kurulum ekranından veya **Ayarlar** menüsünden **Türkçe**'yi seçebilirsiniz; seçim hatırlanır. İngilizce README: [README.md](README.md).
 
 ![VoiceCast stüdyosu, varsayılan İngilizce arayüz](docs/voicecast.png)
 
-*Stüdyo, varsayılan İngilizce arayüzle. Sağ üstteki seçiciden **Türkçe**'yi seçerek tüm uygulamayı Türkçe kullanabilirsiniz.*
+*Stüdyo, varsayılan İngilizce arayüzle. **Ayarlar** menüsünden **Türkçe**'yi seçerek tüm uygulamayı Türkçe kullanabilirsiniz.*
 
 ## Özellikler
 

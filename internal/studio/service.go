@@ -163,7 +163,7 @@ func venvPythonPath(home string) string {
 // refreshRuntime restarts the engine with the settings a finished install
 // brought (ffmpeg path, Hugging Face token).
 func (s *Service) refreshRuntime(st SetupStatus) {
-	if !s.managed || st.State != setupReady {
+	if s.managed && st.State != setupReady {
 		return
 	}
 	env := s.engineEnv()
@@ -176,11 +176,9 @@ func (s *Service) refreshRuntime(st SetupStatus) {
 
 // engineEnv is what the audio engine process sees.
 func (s *Service) engineEnv() []string {
-	if !s.managed {
-		return nil
-	}
-	env := []string{
-		"PATH=" + s.boot.binDir() + string(os.PathListSeparator) + os.Getenv("PATH"),
+	var env []string
+	if s.managed {
+		env = append(env, "PATH="+s.boot.binDir()+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	if token := s.hfToken(); token != "" {
 		env = append(env, "HF_TOKEN="+token)
@@ -263,8 +261,8 @@ func (s *Service) overlapCommands() (login, download string) {
 	if runtime.GOOS == "windows" {
 		hf = filepath.Join(filepath.Dir(s.engine.python), "hf.exe")
 	}
-	login = fmt.Sprintf("%q auth login", hf)
-	download = fmt.Sprintf(`%q %q '["overlap"]'`,
+	login = fmt.Sprintf(`"%s" auth login`, hf)
+	download = fmt.Sprintf(`"%s" "%s" overlap`,
 		s.engine.python, filepath.Join(s.home, "engine", "prefetch.py"))
 	return login, download
 }
@@ -278,6 +276,9 @@ func (s *Service) SetupStatus() SetupStatus { return s.setupStatus() }
 func (s *Service) RunSetup(withModels bool) error {
 	if s.boot == nil {
 		return errors.New(msg("the installer is not ready", "kurulum hazır değil"))
+	}
+	if !s.managed {
+		return nil
 	}
 	return s.boot.Run(withModels)
 }
@@ -350,7 +351,12 @@ func (s *Service) InstallOverlapModel(token string) error {
 	if use == "" {
 		use = s.hfToken()
 	}
-	return s.boot.InstallOverlap(use)
+	var python, script string
+	if !s.managed {
+		python = s.engine.python
+		script = filepath.Join(s.home, "engine", "prefetch.py")
+	}
+	return s.boot.InstallOverlap(use, python, script)
 }
 
 // DismissOverlapPrompt remembers that the user chose not to set up the

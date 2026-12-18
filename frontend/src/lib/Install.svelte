@@ -4,18 +4,18 @@
   // terminal. This screen shows that one-time download.
   import Icon from "./Icon.svelte";
   import { Service, app, errorText, notify } from "./app.svelte";
-  import { t } from "./i18n.svelte";
+  import { i18n, setLocale, t, type Locale } from "./i18n.svelte";
 
   const stepOrder = ["engine", "python", "uv", "venv", "deps", "ffmpeg"] as const;
 
-  const labels: Record<string, string> = {
+  const labels = $derived<Record<string, string>>({
     engine: t("Unpacking the audio engine", "Ses motoru açılıyor"),
     python: t("Downloading Python", "Python indiriliyor"),
     uv: t("Downloading the installer", "Kurulum aracı indiriliyor"),
     venv: t("Creating the Python environment", "Python ortamı oluşturuluyor"),
     deps: t("Downloading the audio libraries", "Ses kütüphaneleri indiriliyor"),
     ffmpeg: t("Installing ffmpeg", "ffmpeg kuruluyor"),
-  };
+  });
 
   let withModels = $state(true);
   let starting = $state(false);
@@ -65,7 +65,18 @@
     <div class="head">
       <Icon name="waveform" size={30} />
       <div class="grow">
-        <h1>{t("Set up the audio engine", "Ses motorunu kur")}</h1>
+        <div class="title-row">
+          <h1 class="grow">{t("Set up the audio engine", "Ses motorunu kur")}</h1>
+          <select
+            class="lang"
+            value={i18n.locale}
+            aria-label={t("Interface language", "Arayüz dili")}
+            onchange={(e) => setLocale(e.currentTarget.value as Locale)}
+          >
+            <option value="en">EN</option>
+            <option value="tr">TR</option>
+          </select>
+        </div>
         <p class="dim small">
           {t(
             "VoiceCast keeps its audio engine inside the app. It is downloaded and installed once, here, so you never need a terminal.",
@@ -189,7 +200,9 @@
     background: var(--panel);
   }
   .head { display: flex; gap: 14px; align-items: flex-start; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
+  .title-row { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+  h1 { font-size: 20px; margin: 0; }
+  .lang { width: auto; height: 26px; padding: 0 8px; font-size: 12px; }
   .lead { font-size: 14px; }
   .small { font-size: 12px; line-height: 1.5; }
   .tiny { font-size: 11px; line-height: 1.45; }

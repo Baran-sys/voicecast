@@ -433,7 +433,7 @@
   </div>
 {/if}
 
-{#if app.askAutoUpdate && !app.settingsOpen}
+{#if app.askAutoUpdate && !app.settingsOpen && !installing && !app.overlapOpen}
   <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Automatic updates", "Otomatik güncelleme")}>
     <div class="prompt-card">
       <div class="row">

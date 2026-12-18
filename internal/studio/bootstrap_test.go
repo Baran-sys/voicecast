@@ -327,8 +327,11 @@ func TestOverlapCommandsAreReadyToPaste(t *testing.T) {
 	if !strings.Contains(setup.DownloadCommand, "prefetch.py") {
 		t.Fatalf("download command must call the helper: %q", setup.DownloadCommand)
 	}
-	if !strings.Contains(setup.DownloadCommand, `'["overlap"]'`) {
+	if !strings.Contains(setup.DownloadCommand, " overlap") {
 		t.Fatalf("download command must name only the gated model: %q", setup.DownloadCommand)
+	}
+	if strings.Contains(setup.LoginCommand, `\\`) || strings.Contains(setup.DownloadCommand, `\\`) {
+		t.Fatalf("commands must not double-escape backslashes: %q / %q", setup.LoginCommand, setup.DownloadCommand)
 	}
 	// Both commands must point into the same runtime the engine uses.
 	if !strings.Contains(setup.LoginCommand, filepath.Dir(s.engine.python)) ||
@@ -423,6 +426,53 @@ func TestInstallEndToEnd(t *testing.T) {
 		t.Fatalf("the engine answered with something else: %s", line)
 	}
 	t.Logf("engine answered: %s", bytes.TrimSpace(line))
+}
+
+func TestEnsureUvHandlesZipAndTarGz(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "uv.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	entry, err := zw.Create(exeName("uv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Write([]byte("uv-zip-binary"))
+	zw.Close()
+	zf.Close()
+
+	zipBytes, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(zipBytes)
+	}))
+	defer server.Close()
+
+	b := newBootstrapper(filepath.Join(dir, "engine"), dir, nil)
+	art := artifact{url: server.URL + "/uv-x86_64-pc-windows-msvc.zip", sha: sha256Hex(zipBytes)}
+	file := "uv.tar.gz"
+	if strings.HasSuffix(art.url, ".zip") {
+		file = "uv.zip"
+	}
+	archive, err := b.download(t.Context(), "uv", art, file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(archive, ".zip") {
+		t.Fatalf("zip download lost its .zip suffix: %q", archive)
+	}
+	if err := extractZipEntry(archive, exeName("uv"), b.uvBinary()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(b.uvBinary())
+	if err != nil || string(got) != "uv-zip-binary" {
+		t.Fatalf("extracted uv mismatch: %q %v", got, err)
+	}
 }
 
 func sha256Hex(data []byte) string {

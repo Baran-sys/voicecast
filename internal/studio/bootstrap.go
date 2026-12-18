@@ -498,7 +498,11 @@ func (b *bootstrapper) ensureUv(ctx context.Context) error {
 	if art.url == "" {
 		return fmt.Errorf(msg("no installer is available for %s", "%s için kurulum aracı yok"), runtime.GOOS+"/"+runtime.GOARCH)
 	}
-	archive, err := b.download(ctx, "uv", art, "uv", func(done, total int64) {
+	file := "uv.tar.gz"
+	if strings.HasSuffix(art.url, ".zip") {
+		file = "uv.zip"
+	}
+	archive, err := b.download(ctx, "uv", art, file, func(done, total int64) {
 		b.progress("uv", msg("Downloading the installer", "Kurulum aracı indiriliyor"), frac(done, total), done, total)
 	})
 	if err != nil {
@@ -759,12 +763,26 @@ func (b *bootstrapper) prefetch(ctx context.Context) {
 
 // runPrefetch runs the helper script and returns the first model error.
 func (b *bootstrapper) runPrefetch(ctx context.Context, names []string, token string) error {
+	return b.runPrefetchWith(ctx, "", "", names, token)
+}
+
+func (b *bootstrapper) runPrefetchWith(ctx context.Context, python, script string, names []string, token string) error {
+	if python == "" {
+		python = b.venvPython()
+	}
+	if script == "" {
+		script = filepath.Join(b.engineDir(), "prefetch.py")
+	}
 	payload, err := json.Marshal(names)
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, b.venvPython(), filepath.Join(b.engineDir(), "prefetch.py"), string(payload))
-	cmd.Dir = b.root
+	dir := b.root
+	if cand := filepath.Dir(filepath.Dir(script)); pathExists(cand) {
+		dir = cand
+	}
+	cmd := exec.CommandContext(ctx, python, script, string(payload))
+	cmd.Dir = dir
 	env := b.toolEnv()
 	if token != "" {
 		env = append(env, "HF_TOKEN="+token)
@@ -873,7 +891,7 @@ func (b *bootstrapper) overlapState() string {
 // InstallOverlap downloads the gated pyannote model. The user has to accept
 // its terms on the model page first; a token from their own account is what
 // makes the download possible.
-func (b *bootstrapper) InstallOverlap(token string) error {
+func (b *bootstrapper) InstallOverlap(token, python, script string) error {
 	b.mu.Lock()
 	if b.running {
 		b.mu.Unlock()
@@ -897,7 +915,7 @@ func (b *bootstrapper) InstallOverlap(token string) error {
 			cancel()
 		}()
 		stop := b.watchModels(b.hfHub(), "", overlapModelBytes)
-		err := b.runPrefetch(ctx, []string{"overlap"}, token)
+		err := b.runPrefetchWith(ctx, python, script, []string{"overlap"}, token)
 		stop()
 		s := b.snapshot()
 		if err == nil {
