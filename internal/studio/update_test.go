@@ -106,26 +106,35 @@ func TestUpdaterAutoDownloadAndChecksum(t *testing.T) {
 
 	var mu sync.Mutex
 	var states []string
-	var appliedBytes []byte
+	var stagedBytes []byte
+	var restarted bool
 	done := make(chan struct{}, 1)
 
-	u := newUpdater(func(st UpdateStatus) {
+	u := newUpdater(t.TempDir(), func(st UpdateStatus) {
 		mu.Lock()
 		states = append(states, st.State)
+		if st.State == "ready" {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+		}
 		mu.Unlock()
 	}, nil)
 	u.client = &http.Client{Transport: handlerTransport{h: handler}}
 	u.apiURL = "https://mock.local/releases/latest"
 	u.goos = "darwin"
 	u.current = "0.1.0"
-	u.applyFn = func(path string) error {
+	u.stageFn = func(path string) (string, string, error) {
 		data, err := os.ReadFile(path)
-		os.Remove(path)
 		if err != nil {
-			return err
+			return "", "", err
 		}
-		appliedBytes = data
-		done <- struct{}{}
+		stagedBytes = data
+		return "/tmp/staged.app", "/Applications/voicecast.app", nil
+	}
+	u.restartFn = func(staged, target string, relaunch bool) error {
+		restarted = relaunch && staged == "/tmp/staged.app" && target == "/Applications/voicecast.app"
 		return nil
 	}
 
@@ -134,34 +143,41 @@ func TestUpdaterAutoDownloadAndChecksum(t *testing.T) {
 	if err != nil || st.State != "available" || st.Latest != "0.2.0" {
 		t.Fatalf("notify check: st=%+v err=%v", st, err)
 	}
-	if len(appliedBytes) != 0 {
-		t.Fatal("notify-only check must not install automatically")
+	if len(stagedBytes) != 0 {
+		t.Fatal("notify-only check must not stage automatically")
 	}
 
-	// 2) Auto-download check must stream, verify SHA-256, and invoke applyFn.
+	// 2) Auto-download check must stream, verify SHA-256, stage, and enter "ready" state.
 	if _, err := u.check(true); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for background download and install")
+		t.Fatal("timed out waiting for background download and staging")
 	}
-	if !bytes.Equal(appliedBytes, payload) {
-		t.Fatalf("downloaded payload mismatch: got %d bytes, want %d", len(appliedBytes), len(payload))
+	if !bytes.Equal(stagedBytes, payload) {
+		t.Fatalf("downloaded payload mismatch: got %d bytes, want %d", len(stagedBytes), len(payload))
+	}
+	if cur := u.snapshot(); cur.State != "ready" {
+		t.Fatalf("expected ready state after staging, got %+v", cur)
 	}
 	mu.Lock()
 	gotStates := strings.Join(states, ",")
 	mu.Unlock()
-	for _, want := range []string{"checking", "available", "downloading", "installing"} {
+	for _, want := range []string{"checking", "available", "downloading", "installing", "ready"} {
 		if !strings.Contains(gotStates, want) {
 			t.Fatalf("expected state %q in %q", want, gotStates)
 		}
 	}
+	if err := u.restartAndApply(); err != nil || !restarted {
+		t.Fatalf("restartAndApply failed: restarted=%v err=%v", restarted, err)
+	}
 
-	// 3) Tampered SHA-256 digest must reject the file and never apply it.
+	// 3) Tampered SHA-256 digest must reject the file and never stage it.
 	tamper = true
-	appliedBytes = nil
+	stagedBytes = nil
+	u.setStatus(UpdateStatus{State: "idle", Current: "0.1.0"})
 	if _, err := u.check(true); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +191,7 @@ func TestUpdaterAutoDownloadAndChecksum(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if u.snapshot().State != "error" || len(appliedBytes) != 0 {
+	if u.snapshot().State != "error" || len(stagedBytes) != 0 {
 		t.Fatalf("tampered download was not rejected: state=%+v", u.snapshot())
 	}
 }
@@ -202,7 +218,7 @@ func TestLiveGitHubReleaseDownloadAndDMGVerify(t *testing.T) {
 	}
 
 	// 1) Current version 0.1.0 against live v0.1.0 release must report upToDate.
-	uCurrent := newUpdater(nil, nil)
+	uCurrent := newUpdater(t.TempDir(), nil, nil)
 	uCurrent.current = "0.1.0"
 	stUp, err := uCurrent.check(false)
 	if err != nil || stUp.State != "upToDate" {
@@ -210,7 +226,7 @@ func TestLiveGitHubReleaseDownloadAndDMGVerify(t *testing.T) {
 	}
 
 	// 2) Older version 0.0.9 on Windows must select voicecast.exe.
-	uWin := newUpdater(nil, nil)
+	uWin := newUpdater(t.TempDir(), nil, nil)
 	uWin.current = "0.0.9"
 	uWin.goos = "windows"
 	stWin, err := uWin.check(false)
@@ -219,61 +235,55 @@ func TestLiveGitHubReleaseDownloadAndDMGVerify(t *testing.T) {
 	}
 
 	// 3) Older version 0.0.9 on macOS with autoDownload=true must download the real
-	// voicecast.dmg from GitHub Releases, pass SHA-256 verification, mount via hdiutil,
-	// copy voicecast.app via ditto, and pass codesign verification.
+	// voicecast.dmg from GitHub Releases, pass SHA-256 verification, silently mount
+	// via hdiutil and stage voicecast.app into stageDir, and enter "ready" state.
 	var mu sync.Mutex
 	var maxPct float64
 	var progressEvents int
-	done := make(chan string, 1)
+	done := make(chan struct{}, 1)
+	stageDir := t.TempDir()
 
-	uMac := newUpdater(func(st UpdateStatus) {
+	uMac := newUpdater(stageDir, func(st UpdateStatus) {
 		mu.Lock()
 		if st.State == "downloading" {
 			progressEvents++
 			if st.Pct > maxPct {
 				maxPct = st.Pct
 			}
+		} else if st.State == "ready" || st.State == "error" {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
 		}
 		mu.Unlock()
 	}, nil)
 	uMac.current = "0.0.9"
 	uMac.goos = "darwin"
-	uMac.applyFn = func(dmgPath string) error {
-		done <- dmgPath
-		return nil
-	}
 
 	if _, err := uMac.check(true); err != nil {
 		t.Fatal(err)
 	}
 
-	var dmgPath string
 	select {
-	case dmgPath = <-done:
+	case <-done:
 	case <-time.After(60 * time.Second):
 		t.Fatalf("timed out downloading live release: state=%+v", uMac.snapshot())
 	}
-	defer os.Remove(dmgPath)
 
+	stFinal := uMac.snapshot()
+	if stFinal.State != "ready" {
+		t.Fatalf("expected ready state after live staging, got: %+v", stFinal)
+	}
 	mu.Lock()
-	t.Logf("Live download finished: events=%d, maxPct=%.2f, path=%s", progressEvents, maxPct, dmgPath)
+	t.Logf("Live download & stage finished: events=%d, maxPct=%.2f", progressEvents, maxPct)
 	mu.Unlock()
 	if progressEvents == 0 || maxPct < 0.99 {
 		t.Fatalf("expected live progress events reaching 100%%, got events=%d maxPct=%.2f", progressEvents, maxPct)
 	}
 
 	if runtime.GOOS == "darwin" {
-		mntDir := t.TempDir()
-		if out, err := exec.Command("hdiutil", "attach", dmgPath, "-nobrowse", "-readonly", "-mountpoint", mntDir).CombinedOutput(); err != nil {
-			t.Fatalf("hdiutil attach failed: %v (%s)", err, string(out))
-		}
-		defer exec.Command("hdiutil", "detach", mntDir, "-force").Run()
-
-		staged := filepath.Join(t.TempDir(), "voicecast.app")
-		if out, err := exec.Command("ditto", filepath.Join(mntDir, "voicecast.app"), staged).CombinedOutput(); err != nil {
-			t.Fatalf("ditto failed: %v (%s)", err, string(out))
-		}
-		_ = exec.Command("xattr", "-cr", staged).Run()
+		staged := filepath.Join(stageDir, "voicecast.app")
 		if _, err := os.Stat(filepath.Join(staged, "Contents", "MacOS", "voicecast")); err != nil {
 			t.Fatalf("staged binary missing: %v", err)
 		}

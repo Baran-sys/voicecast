@@ -94,6 +94,7 @@ func (s *Service) init(dataDir, home string) error {
 		logTo:  filepath.Join(dataDir, "engine.log"),
 	}
 	s.updater = newUpdater(
+		filepath.Join(dataDir, "updates"),
 		func(st UpdateStatus) {
 			if s.emitUpdate != nil {
 				s.emitUpdate(st)
@@ -110,11 +111,15 @@ func (s *Service) init(dataDir, home string) error {
 	return err
 }
 
-// ServiceShutdown stops the engine and the media server.
+// ServiceShutdown stops the engine and the media server, and applies any
+// staged update so the next launch opens the new version.
 func (s *Service) ServiceShutdown() error {
 	s.engine.stop()
 	if s.closeHTTP != nil {
 		s.closeHTTP()
+	}
+	if s.updater != nil {
+		s.updater.applyOnShutdown()
 	}
 	return nil
 }
@@ -175,13 +180,22 @@ func (s *Service) CheckForUpdate(autoDownload bool) (UpdateStatus, error) {
 	return s.updater.check(autoDownload)
 }
 
-// InstallUpdate downloads and installs the release previously found by
-// CheckForUpdate, then restarts the application into the updated version.
+// InstallUpdate downloads and stages the release previously found by
+// CheckForUpdate in the background (without interrupting work or opening a DMG).
 func (s *Service) InstallUpdate() error {
 	if s.updater == nil {
 		return errors.New(msg("updater is not initialized", "güncelleyici hazır değil"))
 	}
-	return s.updater.startInstall()
+	return s.updater.startDownload()
+}
+
+// RestartToUpdate closes VoiceCast, swaps in the already-staged update in place,
+// and immediately relaunches the updated application.
+func (s *Service) RestartToUpdate() error {
+	if s.updater == nil {
+		return errors.New(msg("updater is not initialized", "güncelleyici hazır değil"))
+	}
+	return s.updater.restartAndApply()
 }
 
 // SetUILanguage chooses the language the backend writes its messages in.

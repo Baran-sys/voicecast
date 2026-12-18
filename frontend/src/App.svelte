@@ -8,7 +8,7 @@
   import Setup from "./lib/Setup.svelte";
   import Studio from "./lib/Studio.svelte";
   import CharacterExport from "./lib/CharacterExport.svelte";
-  import LanguagePicker from "./lib/LanguagePicker.svelte";
+  import DubExport from "./lib/DubExport.svelte";
   import MoveLines from "./lib/MoveLines.svelte";
   import { Service, app, asProject, character, clock, errorText, exportProject, isArchive, media, notify, run, type Project } from "./lib/app.svelte";
   import { syncLocale, t } from "./lib/i18n.svelte";
@@ -25,6 +25,7 @@
       (app.update.state === "available" ||
         app.update.state === "downloading" ||
         app.update.state === "installing" ||
+        app.update.state === "ready" ||
         app.update.state === "error"),
   );
   const showUpdateBar = $derived(hasUpdate && !updateDismissed);
@@ -81,11 +82,6 @@
     }
   }
 
-  async function exportDub() {
-    const path = await run(t("Exporting the dub", "Dublaj dışa aktarılıyor"), () => Service.ExportDub(app.project!.id, player.keepOriginal));
-    if (path) notify(`${t("Saved", "Kaydedildi")}: ${path}`);
-  }
-
   function close() {
     app.project = null;
     app.moving = "";
@@ -115,6 +111,14 @@
     }
   }
 
+  async function restartToUpdate() {
+    try {
+      await Service.RestartToUpdate();
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
+
   onMount(() => {
     // The backend writes its messages in the chosen language.
     syncLocale();
@@ -127,7 +131,11 @@
 
     const offUpdate = Events.On("update", (event: any) => {
       app.update = event.data;
-      if (event.data?.state === "downloading" || event.data?.state === "installing") {
+      if (
+        event.data?.state === "downloading" ||
+        event.data?.state === "installing" ||
+        event.data?.state === "ready"
+      ) {
         updateDismissed = false;
       }
     });
@@ -182,48 +190,26 @@
           </button>
         {/each}
       </div>
-      <label class="row dim" title={t("Lines without a take keep the original voice", "Kaydı olmayan repliklerde orijinal ses kalır")}>
-        <input type="checkbox" bind:checked={player.keepOriginal} onchange={() => player.refresh()} />
-        {t("Keep original", "Eksikte orijinal")}
-      </label>
       <CharacterExport kind="text" />
       <CharacterExport kind="audio" />
       <button onclick={() => exportProject(app.project!.id)} title={t("Packs the video, audio, takes and script into one zip file", "Video, ses, kayıtlar ve metinleri tek zip dosyasına paketler")}>
         <Icon name="file-zip" />{t("Pack", "Paketle")}
       </button>
-      <button class="primary" onclick={exportDub}><Icon name="export" />{t("Export dub", "Dublajı dışa aktar")}</button>
+      <DubExport />
     {/if}
-    {#if hasUpdate && app.update}
-      <button
-        class="update-btn"
-        onclick={() =>
-          app.update?.state === "downloading" || app.update?.state === "installing"
-            ? (updateDismissed = false)
-            : installUpdate()}
-        title={t(`Install VoiceCast v${app.update.latest}`, `VoiceCast v${app.update.latest} sürümüne güncelle`)}
-      >
-        <Icon
-          name={app.update.state === "downloading" || app.update.state === "installing" ? "circle-notch" : "arrow-counter-clockwise"}
-          size={14}
-          spin={app.update.state === "downloading" || app.update.state === "installing"}
-        />
-        {#if app.update.state === "downloading"}
-          {t(`Downloading ${Math.round(app.update.pct * 100)}%`, `İndiriliyor %${Math.round(app.update.pct * 100)}`)}
-        {:else if app.update.state === "installing"}
-          {t("Installing…", "Kuruluyor…")}
-        {:else}
-          {t(`Update available (v${app.update.latest})`, `Güncelleme var (v${app.update.latest})`)}
-        {/if}
-      </button>
-    {/if}
-    <LanguagePicker />
     <button class="quiet icon" onclick={() => (app.settingsOpen = true)} title={t("Settings", "Ayarlar")} aria-label={t("Settings", "Ayarlar")}>
       <Icon name="gear-six" size={18} />
     </button>
   </header>
 
   {#if showUpdateBar && app.update}
-    <div class="update-bar" class:err={app.update.state === "error"} role="status" aria-live="polite">
+    <div
+      class="update-bar"
+      class:err={app.update.state === "error"}
+      class:ready={app.update.state === "ready"}
+      role="status"
+      aria-live="polite"
+    >
       {#if app.update.state === "downloading"}
         <Icon name="circle-notch" size={15} spin />
         <span>{t(`Downloading update (v${app.update.latest}) in the background…`, `Yeni sürüm (v${app.update.latest}) arka planda indiriliyor…`)}</span>
@@ -238,8 +224,18 @@
         </span>
       {:else if app.update.state === "installing"}
         <Icon name="circle-notch" size={15} spin />
-        <span class="grow">{t(`Installing v${app.update.latest} and restarting…`, `Yeni sürüm (v${app.update.latest}) kuruluyor, uygulama yeniden başlatılıyor…`)}</span>
+        <span class="grow">{t(`Preparing update v${app.update.latest}…`, `Yeni sürüm (v${app.update.latest}) hazırlanıyor…`)}</span>
         <div class="update-track"><div class="update-fill" style:width="100%"></div></div>
+      {:else if app.update.state === "ready"}
+        <Icon name="check" size={16} />
+        <span class="grow">
+          {t(
+            `Update successful (v${app.update.latest}) — restart the app to apply updates.`,
+            `Güncelleme başarılı (v${app.update.latest}) — güncellemeler için uygulamayı yeniden başlatın.`,
+          )}
+        </span>
+        <button class="primary small-btn" onclick={restartToUpdate}>{t("Restart app", "Uygulamayı yeniden başlat")}</button>
+        <button class="quiet icon" onclick={() => (updateDismissed = true)} aria-label={t("Dismiss", "Gizle")}><Icon name="x" /></button>
       {:else if app.update.state === "available"}
         <Icon name="arrow-counter-clockwise" size={15} />
         <span class="grow">
@@ -348,7 +344,7 @@
     padding: 0 12px 0 86px; /* room for the macOS window buttons */
     border-bottom: 1px solid var(--edge);
   }
-  header button, header label, .segmented { --wails-draggable: no-drag; }
+  header button, .segmented { --wails-draggable: no-drag; }
   .title { font-weight: 600; font-size: 14px; max-width: 260px; }
   .range { font: 600 12px var(--narrow); }
   .brand { display: flex; align-items: center; gap: 8px; }
@@ -376,18 +372,6 @@
     user-select: text;
   }
   .toast.error { border-color: var(--rec); }
-  .update-btn {
-    height: 30px;
-    padding: 0 11px;
-    font-size: 12px;
-    font-weight: 600;
-    border-color: var(--lamp) !important;
-    background: rgba(245, 185, 66, 0.14) !important;
-    color: var(--lamp) !important;
-  }
-  .update-btn:hover {
-    background: rgba(245, 185, 66, 0.24) !important;
-  }
   .update-bar {
     flex: none;
     min-height: 36px;
@@ -399,6 +383,7 @@
     background: var(--booth);
     border-bottom: 1px solid var(--lamp);
   }
+  .update-bar.ready { border-bottom-color: #2fb67c; }
   .update-bar.err { border-bottom-color: var(--rec); }
   .update-track {
     flex: 1;

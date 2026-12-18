@@ -7,7 +7,7 @@
   import ModelList from "./ModelList.svelte";
   import { Service, app, apply, errorText, notify } from "./app.svelte";
   import { LANGUAGES, languageLabel, type LocalModel } from "./models";
-  import { plural, t } from "./i18n.svelte";
+  import { i18n, plural, setLocale, t, type Locale } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
   // project: an analyzed project is open behind this screen.
@@ -129,6 +129,20 @@
     {#if settings}
       <div class="body">
         <section>
+          <div class="fields">
+            <label for="s-ui-lang">{t("Interface language", "Arayüz dili")}</label>
+            <select
+              id="s-ui-lang"
+              value={i18n.locale}
+              onchange={(e) => setLocale(e.currentTarget.value as Locale)}
+            >
+              <option value="en">English</option>
+              <option value="tr">Türkçe</option>
+            </select>
+          </div>
+        </section>
+
+        <section>
           <h2 class="row"><Icon name="file-audio" />{t("Speech-to-text model", "Sesten metin çıkarma modeli")}</h2>
           <ModelList name="transcribe" models={of("transcribe")} bind:value={settings.transcribeModel} />
           <div class="fields">
@@ -220,7 +234,7 @@
               {#if !settings.autoUpdate}
                 <option value="">{t("Ask on startup", "Açılışta sor")}</option>
               {/if}
-              <option value="auto">{t("Download and restart automatically", "Otomatik indir ve yeniden başlat")}</option>
+              <option value="auto">{t("Download automatically in the background", "Arka planda otomatik indir")}</option>
               <option value="notify">{t("Ask me when a new release is out", "Yeni sürüm çıktığında bana sor")}</option>
               <option value="off">{t("Off", "Kapalı")}</option>
             </select>
