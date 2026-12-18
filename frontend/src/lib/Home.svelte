@@ -9,6 +9,8 @@
 
   let projects = $state<Summary[]>([]);
   let deleting = $state("");
+  let renaming = $state("");
+  let renameDraft = $state("");
 
   async function load() {
     try {
@@ -41,6 +43,25 @@
     await run(t("Deleting project", "Proje siliniyor"), () => Service.DeleteProject(id));
     load();
   }
+
+  function startRename(p: Summary) {
+    deleting = "";
+    renaming = p.id;
+    renameDraft = p.name;
+  }
+
+  async function saveRename(id: string) {
+    if (renaming !== id) return;
+    renaming = "";
+    const next = renameDraft.trim();
+    if (!next) return;
+    try {
+      await Service.RenameProject(id, next);
+      await load();
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
 </script>
 
 <div class="home">
@@ -65,28 +86,51 @@
       <ul>
         {#each projects as p (p.id)}
           <li class="row">
-            <button class="quiet grow open" onclick={() => open(p.id)}>
-              <Icon name={p.hasVideo ? "file-video" : "file-audio"} size={20} />
-              <span class="grow ellipsis name">{p.name}</span>
-              <span class="dim num"
-                >{p.characters ? `${p.characters} ${plural(p.characters, "character", "characters", "karakter")}, ` : ""}{clock(p.duration)}</span
-              >
-            </button>
-            <button
-              class="quiet icon"
-              onclick={() => exportProject(p.id)}
-              title={t("Pack as zip", "Zip olarak paketle")}
-              aria-label={t("Pack the project as a zip", "Projeyi zip olarak paketle")}
-            >
-              <Icon name="file-zip" />
-            </button>
-            {#if deleting === p.id}
-              <button class="danger" onclick={() => remove(p.id)}>{t("Delete with recordings", "Kayıtlarla birlikte sil")}</button>
-              <button class="quiet icon" onclick={() => (deleting = "")} aria-label={t("Cancel", "Vazgeç")}><Icon name="x" /></button>
+            {#if renaming === p.id}
+              <input
+                class="grow rename-input"
+                type="text"
+                bind:value={renameDraft}
+                aria-label={t("Project name", "Proje adı")}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") saveRename(p.id);
+                  else if (e.key === "Escape") renaming = "";
+                }}
+              />
+              <button class="primary" onclick={() => saveRename(p.id)}>{t("Save", "Kaydet")}</button>
+              <button class="quiet icon" onclick={() => (renaming = "")} aria-label={t("Cancel", "Vazgeç")}><Icon name="x" /></button>
             {:else}
-              <button class="quiet icon" onclick={() => (deleting = p.id)} aria-label={t("Delete project", "Projeyi sil")}
-                ><Icon name="trash" /></button
+              <button class="quiet grow open" onclick={() => open(p.id)}>
+                <Icon name={p.hasVideo ? "file-video" : "file-audio"} size={20} />
+                <span class="grow ellipsis name">{p.name}</span>
+                <span class="dim num"
+                  >{p.characters ? `${p.characters} ${plural(p.characters, "character", "characters", "karakter")}, ` : ""}{clock(p.duration)}</span
+                >
+              </button>
+              <button
+                class="quiet icon"
+                onclick={() => startRename(p)}
+                title={t("Rename project", "Proje adını değiştir")}
+                aria-label={t("Rename project", "Proje adını değiştir")}
               >
+                <Icon name="pencil-simple" />
+              </button>
+              <button
+                class="quiet icon"
+                onclick={() => exportProject(p.id)}
+                title={t("Pack as zip", "Zip olarak paketle")}
+                aria-label={t("Pack the project as a zip", "Projeyi zip olarak paketle")}
+              >
+                <Icon name="file-zip" />
+              </button>
+              {#if deleting === p.id}
+                <button class="danger" onclick={() => remove(p.id)}>{t("Delete with recordings", "Kayıtlarla birlikte sil")}</button>
+                <button class="quiet icon" onclick={() => (deleting = "")} aria-label={t("Cancel", "Vazgeç")}><Icon name="x" /></button>
+              {:else}
+                <button class="quiet icon" onclick={() => (deleting = p.id)} aria-label={t("Delete project", "Projeyi sil")}
+                  ><Icon name="trash" /></button
+                >
+              {/if}
             {/if}
           </li>
         {/each}
@@ -114,4 +158,5 @@
   li { border-bottom: 1px solid var(--edge); padding: 4px 0; }
   .open { height: 44px; justify-content: flex-start; text-align: left; }
   .name { color: var(--ink); font-size: 14px; }
+  .rename-input { height: 34px; margin: 5px 0; font-size: 14px; }
 </style>

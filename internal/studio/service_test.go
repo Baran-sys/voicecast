@@ -770,6 +770,33 @@ func TestRemoveCharacter(t *testing.T) {
 	}
 }
 
+func TestRenameProject(t *testing.T) {
+	var s Service
+	if err := s.init(t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	defer s.ServiceShutdown()
+
+	dir, _ := s.store.dir("p1")
+	os.MkdirAll(dir, 0o755)
+	if err := s.store.save(&Project{ID: "p1", Name: "orijinal-dosya"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.RenameProject("p1", "  Yeni Dublaj Sahnesi  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Yeni Dublaj Sahnesi" {
+		t.Fatalf("got %q, want %q", got.Name, "Yeni Dublaj Sahnesi")
+	}
+	// Blank rename keeps existing name.
+	got, err = s.RenameProject("p1", "   ")
+	if err != nil || got.Name != "Yeni Dublaj Sahnesi" {
+		t.Fatalf("blank rename altered name: %+v %v", got, err)
+	}
+}
+
 func TestMoveSelectedLines(t *testing.T) {
 	p := &Project{
 		Characters: []Character{{ID: "c1", Name: "Karakter 1"}, {ID: "c2", Name: "Karakter 2"}},

@@ -18,6 +18,9 @@
   let repicking = $state(false); // "Aralığı değiştir" was pressed
   let range = $state<{ start: number; end: number } | null>(null); // the part the user confirmed
   let updateDismissed = $state(false);
+  let pendingImport = $state<{ path: string; defaultName: string; name: string } | null>(null);
+  let editingTitle = $state(false);
+  let titleDraft = $state("");
 
   const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   const hasUpdate = $derived(
@@ -56,20 +59,58 @@
 
   const partLabel = $derived(partLabelOf(app.project));
 
-  async function importFile(path: string) {
+  function fileBaseName(path: string): string {
+    const file = path.split(/[\\/]/).pop() ?? path;
+    return file.replace(/\.[^.]+$/, "") || file;
+  }
+
+  async function importFile(path: string, customName = "") {
     const project = await run(t("Preparing file", "Dosya hazırlanıyor"), () => Service.ImportMedia(path));
     if (project) {
+      const trimmed = customName.trim();
+      const finalProject = trimmed
+        ? ((await Service.RenameProject(project.id, trimmed).catch(() => null)) ?? project)
+        : project;
       app.moving = "";
       reanalyzing = false;
       repicking = false;
       range = null;
-      app.project = asProject(project);
+      app.project = asProject(finalProject);
     }
   }
 
-  /** A project zip opens straight into the studio; anything else is a new file to analyze. */
+  function confirmPendingImport() {
+    if (!pendingImport) return;
+    const { path, name } = pendingImport;
+    pendingImport = null;
+    importFile(path, name);
+  }
+
+  function startTitleEdit() {
+    if (!app.project) return;
+    titleDraft = app.project.name;
+    editingTitle = true;
+  }
+
+  async function commitTitleEdit() {
+    if (!editingTitle || !app.project) return;
+    editingTitle = false;
+    const next = titleDraft.trim();
+    if (!next || next === app.project.name) return;
+    try {
+      const updated = await Service.RenameProject(app.project.id, next);
+      if (updated) app.project = asProject(updated);
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
+
+  /** A project zip opens straight into the studio; anything else asks for a project name first. */
   async function openPath(path: string) {
-    if (!isArchive(path)) return importFile(path);
+    if (!isArchive(path)) {
+      pendingImport = { path, defaultName: fileBaseName(path), name: "" };
+      return;
+    }
     const project = await run(t("Opening project package", "Proje paketi açılıyor"), () => Service.ImportProject(path));
     if (project) {
       app.moving = "";
@@ -85,6 +126,7 @@
   function close() {
     app.project = null;
     app.moving = "";
+    editingTitle = false;
     reanalyzing = false;
     repicking = false;
     range = null;
@@ -173,7 +215,28 @@
   <header>
     {#if app.project}
       <button class="quiet" onclick={close}><Icon name="caret-left" />{t("Projects", "Projeler")}</button>
-      <span class="title ellipsis">{app.project.name}</span>
+      {#if editingTitle}
+        <input
+          class="title-input"
+          type="text"
+          bind:value={titleDraft}
+          aria-label={t("Project name", "Proje adı")}
+          onblur={commitTitleEdit}
+          onkeydown={(e) => {
+            if (e.key === "Enter") commitTitleEdit();
+            else if (e.key === "Escape") editingTitle = false;
+          }}
+        />
+      {:else}
+        <button
+          class="quiet title-btn"
+          onclick={startTitleEdit}
+          title={t("Rename project", "Proje adını değiştir")}
+        >
+          <span class="title ellipsis">{app.project.name}</span>
+          <Icon name="pencil-simple" size={13} />
+        </button>
+      {/if}
       {#if inStudio && partLabel}
         <span class="dim num range" title={t("Analyzed range", "Analiz edilen aralık")}>{partLabel}</span>
       {/if}
@@ -288,6 +351,39 @@
   <MoveLines from={character(app.moving)!} onclose={() => (app.moving = "")} />
 {/if}
 
+{#if pendingImport}
+  <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Project name", "Proje adı")}>
+    <form
+      class="prompt-card"
+      onsubmit={(e) => {
+        e.preventDefault();
+        confirmPendingImport();
+      }}
+    >
+      <div class="row">
+        <Icon name="film-strip" size={20} />
+        <strong>{t("Project name", "Proje adı")}</strong>
+      </div>
+      <p class="dim">
+        {t(
+          "Give this project a name, or leave it blank to use the file name automatically.",
+          "Bu projeye bir isim verin; boş bırakırsanız otomatik olarak dosyanın adı kullanılır.",
+        )}
+      </p>
+      <input
+        type="text"
+        bind:value={pendingImport.name}
+        placeholder={pendingImport.defaultName}
+        aria-label={t("Project name", "Proje adı")}
+      />
+      <div class="prompt-actions">
+        <button type="button" class="quiet" onclick={() => (pendingImport = null)}>{t("Cancel", "Vazgeç")}</button>
+        <button type="submit" class="primary">{t("Continue", "Devam et")}</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
 {#if app.askAutoUpdate && !app.settingsOpen}
   <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Automatic updates", "Otomatik güncelleme")}>
     <div class="prompt-card">
@@ -344,8 +440,12 @@
     padding: 0 12px 0 86px; /* room for the macOS window buttons */
     border-bottom: 1px solid var(--edge);
   }
-  header button, .segmented { --wails-draggable: no-drag; }
+  header button, header input, .segmented { --wails-draggable: no-drag; }
   .title { font-weight: 600; font-size: 14px; max-width: 260px; }
+  .title-btn { padding: 0 6px; height: 30px; gap: 6px; }
+  .title-btn :global(svg) { opacity: 0.45; }
+  .title-btn:hover :global(svg) { opacity: 1; }
+  .title-input { height: 30px; width: 220px; font-weight: 600; font-size: 14px; }
   .range { font: 600 12px var(--narrow); }
   .brand { display: flex; align-items: center; gap: 8px; }
   .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--panel); }

@@ -753,6 +753,16 @@ func (s *Service) FindCharacters(id string, numSpeakers int) (*Project, error) {
 	}))
 }
 
+// RenameProject changes the display name of a project.
+func (s *Service) RenameProject(id, name string) (*Project, error) {
+	return s.store.update(id, func(p *Project) error {
+		if name = strings.TrimSpace(name); name != "" {
+			p.Name = name
+		}
+		return nil
+	})
+}
+
 // RenameCharacter changes the display name of a character.
 func (s *Service) RenameCharacter(id, characterID, name string) (*Project, error) {
 	return s.store.update(id, func(p *Project) error {
