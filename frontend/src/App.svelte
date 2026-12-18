@@ -20,14 +20,14 @@
   let updateDismissed = $state(false);
 
   const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  const showUpdateBar = $derived(
-    !!app.update &&
-      !updateDismissed &&
+  const hasUpdate = $derived(
+    !!app.update?.latest &&
       (app.update.state === "available" ||
         app.update.state === "downloading" ||
         app.update.state === "installing" ||
-        (app.update.state === "error" && !!app.update.latest)),
+        app.update.state === "error"),
   );
+  const showUpdateBar = $derived(hasUpdate && !updateDismissed);
 
   const unanalyzed = $derived(!!app.project && !app.project.analyzed);
   // The picker comes before any analysis, and whenever the user asks for another part.
@@ -193,6 +193,29 @@
       </button>
       <button class="primary" onclick={exportDub}><Icon name="export" />{t("Export dub", "Dublajı dışa aktar")}</button>
     {/if}
+    {#if hasUpdate && app.update}
+      <button
+        class="update-btn"
+        onclick={() =>
+          app.update?.state === "downloading" || app.update?.state === "installing"
+            ? (updateDismissed = false)
+            : installUpdate()}
+        title={t(`Install VoiceCast v${app.update.latest}`, `VoiceCast v${app.update.latest} sürümüne güncelle`)}
+      >
+        <Icon
+          name={app.update.state === "downloading" || app.update.state === "installing" ? "circle-notch" : "arrow-counter-clockwise"}
+          size={14}
+          spin={app.update.state === "downloading" || app.update.state === "installing"}
+        />
+        {#if app.update.state === "downloading"}
+          {t(`Downloading ${Math.round(app.update.pct * 100)}%`, `İndiriliyor %${Math.round(app.update.pct * 100)}`)}
+        {:else if app.update.state === "installing"}
+          {t("Installing…", "Kuruluyor…")}
+        {:else}
+          {t(`Update available (v${app.update.latest})`, `Güncelleme var (v${app.update.latest})`)}
+        {/if}
+      </button>
+    {/if}
     <LanguagePicker />
     <button class="quiet icon" onclick={() => (app.settingsOpen = true)} title={t("Settings", "Ayarlar")} aria-label={t("Settings", "Ayarlar")}>
       <Icon name="gear-six" size={18} />
@@ -211,7 +234,7 @@
           {#if app.update.total > 0}
             {mb(app.update.downloaded)} / {mb(app.update.total)} ·
           {/if}
-          %{Math.round(app.update.pct * 100)}
+          {t(`${Math.round(app.update.pct * 100)}%`, `%${Math.round(app.update.pct * 100)}`)}
         </span>
       {:else if app.update.state === "installing"}
         <Icon name="circle-notch" size={15} spin />
@@ -353,6 +376,18 @@
     user-select: text;
   }
   .toast.error { border-color: var(--rec); }
+  .update-btn {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12px;
+    font-weight: 600;
+    border-color: var(--lamp) !important;
+    background: rgba(245, 185, 66, 0.14) !important;
+    color: var(--lamp) !important;
+  }
+  .update-btn:hover {
+    background: rgba(245, 185, 66, 0.24) !important;
+  }
   .update-bar {
     flex: none;
     min-height: 36px;
