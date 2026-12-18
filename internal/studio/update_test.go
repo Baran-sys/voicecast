@@ -217,9 +217,9 @@ func TestLiveGitHubReleaseDownloadAndDMGVerify(t *testing.T) {
 		t.Skip("set VOICECAST_LIVE_UPDATE_TEST=1 to test against live GitHub Releases")
 	}
 
-	// 1) Current version 0.1.0 against live v0.1.0 release must report upToDate.
+	// 1) Current version against live latest release must report upToDate.
 	uCurrent := newUpdater(t.TempDir(), nil, nil)
-	uCurrent.current = "0.1.0"
+	uCurrent.current = Version
 	stUp, err := uCurrent.check(false)
 	if err != nil || stUp.State != "upToDate" {
 		t.Fatalf("expected upToDate for 0.1.0, got st=%+v err=%v", stUp, err)
