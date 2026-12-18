@@ -3,6 +3,8 @@
   import { Events } from "@wailsio/runtime";
   import Home from "./lib/Home.svelte";
   import Icon from "./lib/Icon.svelte";
+  import Install from "./lib/Install.svelte";
+  import Overlap from "./lib/Overlap.svelte";
   import RangePick from "./lib/RangePick.svelte";
   import Settings from "./lib/Settings.svelte";
   import Setup from "./lib/Setup.svelte";
@@ -21,6 +23,7 @@
   let pendingImport = $state<{ path: string; defaultName: string; name: string } | null>(null);
   let editingTitle = $state(false);
   let titleDraft = $state("");
+  let overlapShown = $state(false);
 
   const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   const hasUpdate = $derived(
@@ -37,6 +40,10 @@
   // The picker comes before any analysis, and whenever the user asks for another part.
   const picking = $derived(!!app.project && (repicking || (unanalyzed && !range)) && !app.busy);
   const inStudio = $derived(!!app.project?.analyzed && !reanalyzing && !picking);
+  // The first launch must finish before the app can do anything useful.
+  const installing = $derived(
+    !!app.setup?.managed && (app.setup.state !== "ready" || app.setup.models === "running"),
+  );
   const monitors = $derived<{ id: Monitor; label: string; icon: "film-strip" | "music-notes" | "user-sound" }[]>([
     { id: "original", label: t("Original", "Orijinal"), icon: "film-strip" },
     { id: "background", label: t("Background", "Fon"), icon: "music-notes" },
@@ -168,8 +175,24 @@
       .then((status) => {
         app.mediaBase = status?.mediaBase ?? "";
         app.problems = status?.problems ?? [];
+        app.setup = status?.setup ?? null;
       })
       .catch((error) => notify(errorText(error), true));
+
+    const offSetup = Events.On("setup", async (event: any) => {
+      const wasReady = app.setup?.state === "ready";
+      app.setup = event.data;
+      if (event.data?.state === "ready" && !wasReady) {
+        // The engine is usable now: refresh what the start screen shows.
+        try {
+          const status = await Service.Status();
+          app.problems = status?.problems ?? [];
+          app.mediaBase = status?.mediaBase ?? "";
+        } catch {
+          // A failed refresh only leaves the old problems in place.
+        }
+      }
+    });
 
     const offUpdate = Events.On("update", (event: any) => {
       app.update = event.data;
@@ -205,9 +228,27 @@
     });
     return () => {
       offUpdate();
+      offSetup();
       offProgress();
       offDrop();
     };
+  });
+
+  // Ask once, after the first installation, whether to add the optional
+  // overlap detector. The answer is remembered by the backend.
+  $effect(() => {
+    if (
+      !overlapShown &&
+      app.setup?.managed &&
+      app.setup.state === "ready" &&
+      app.setup.models !== "running" &&
+      app.setup.overlap === "missing" &&
+      !app.setup.overlapAsked &&
+      !app.settingsOpen
+    ) {
+      overlapShown = true;
+      app.overlapOpen = true;
+    }
   });
 </script>
 
@@ -345,6 +386,14 @@
 
 {#if app.settingsOpen}
   <Settings project={inStudio} onreanalyze={() => (reanalyzing = true)} />
+{/if}
+
+{#if app.overlapOpen}
+  <Overlap onclose={() => (app.overlapOpen = false)} />
+{/if}
+
+{#if installing}
+  <Install />
 {/if}
 
 {#if app.moving && character(app.moving)}

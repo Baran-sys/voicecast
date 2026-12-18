@@ -4,11 +4,11 @@
 
 A desktop dubbing studio for dubbing artists that runs locally, built with Go, [Wails 3](https://v3.wails.io) and Svelte 5; all audio processing happens directly on your computer.
 
-> **Interface language:** English by default. Pick **Türkçe** from the selector in the top bar to use the app in Turkish; the choice is remembered. The Turkish README is at [README.tr.md](README.tr.md).
+
 
 ![The VoiceCast studio in the default English interface](docs/voicecast.png)
 
-*The studio in the default English interface. Pick **Türkçe** from the selector at the top right to switch the whole app to Turkish.*
+*The studio in the default English interface. Pick **Turkish** from the selector at the top right to switch the whole app to Turkish.*
 
 ## Features
 
@@ -22,62 +22,14 @@ A desktop dubbing studio for dubbing artists that runs locally, built with Go, [
 
 ## Download and Installation
 
-The release download contains **only the app**. The audio engine is Python code in this repository, so the app and the project folder are needed together.
+The download contains the whole audio engine. On the first launch the app installs its own Python runtime, the audio libraries and `ffmpeg`, and downloads the models — all inside the app's own folder. No terminal, no Homebrew, no project folder.
 
 ### 1. Download the App
 
 - **macOS:** [download voicecast.dmg](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.dmg) — open it and drag `voicecast.app` into the **Applications** folder.
 - **Windows:** [download voicecast.exe](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.exe) — download it and run it directly.
 
-### 2. Get the Project Folder (Python Engine)
-
-```sh
-git clone https://github.com/Rhaluk/voicecast.git
-cd voicecast
-```
-
-You can also put the downloaded app into this folder; then the app finds the engine by itself. If you keep the app in `Applications` (or anywhere else), point `VOICECAST_HOME` at this folder — see step 4.
-
-### 3. Audio Engine (Python) Setup
-
-The app uses a local Python environment and `ffmpeg` for audio processing. Run the following commands once in the project folder you cloned:
-
-**macOS:**
-```sh
-brew install ffmpeg uv
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r engine/requirements.txt
-uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
-```
-
-**Windows (PowerShell):**
-```powershell
-winget install Gyan.FFmpeg astral-sh.uv
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r engine\requirements.txt
-uv pip install --python .venv\Scripts\python.exe --no-deps clearvoice==0.1.2 speechbrain>=1.1
-```
-
-Allow about 4 GB of free disk space: the Python environment and caches take roughly 1.5–3 GB, and the models used by the first analysis are downloaded on demand (up to about 2.5 GB).
-
-### 4. Point the App at the Project Folder
-
-The app looks for `engine/worker.py` in the current folder, next to the app, and in the folder named by `VOICECAST_HOME`. A terminal `export` is **not** seen by an app started from Finder or the Start menu, so use one of these:
-
-- **Recommended:** keep `voicecast.app` (or `voicecast.exe`) inside the cloned project folder.
-- **macOS, app in `/Applications`:** set the variable for GUI apps and launch again:
-  ```sh
-  launchctl setenv VOICECAST_HOME "$HOME/voicecast"
-  ```
-- **Windows, app elsewhere:**
-  ```powershell
-  setx VOICECAST_HOME "C:\path\to\voicecast"
-  ```
-  then sign out and in again (or restart Explorer) and start the app.
-
-If the engine folder or `.venv` cannot be found, the app shows a message on its start screen.
-
-### 5. First Launch
+### 2. First Launch
 
 The current release is not signed or notarized yet:
 
@@ -87,9 +39,32 @@ The current release is not signed or notarized yet:
   ```
 - **Windows:** SmartScreen may warn. Choose **More info → Run anyway**.
 
+Then press **Install** on the screen that opens. The app:
+
+1. downloads Python and the audio libraries (about 1 GB),
+2. installs `ffmpeg` (about 120 MB),
+3. downloads the models (about 2.4 GB; you can untick this and let the first analysis fetch them).
+
+Allow about 4 GB of free disk space and keep the connection open for this one-time step. Python and `ffmpeg` are kept in the app's own folder:
+
+- **macOS:** `~/Library/Application Support/voicecast/engine`
+- **Windows:** `%APPDATA%\voicecast\engine`
+
+The models go to the standard Hugging Face and Torch caches (`~/.cache/huggingface`, `~/.cache/torch`), so models downloaded before — for example by the manual setup below — are reused. **Settings → Audio engine → Reinstall / repair** repeats the installation and only fetches what is missing; the log is written next to it as `install.log`. Deleting the engine folder removes the engine, and the app offers to install it again on the next launch.
+
+### Optional: the overlap detector
+
+The overlap detector is the one model that needs a Hugging Face account, because its licence is accepted per user. The app asks once after the installation and offers it again in **Settings → Audio engine**:
+
+1. Open the [model page](https://huggingface.co/pyannote/speaker-diarization-community-1) and accept the conditions.
+2. Create a [read token](https://huggingface.co/settings/tokens) if the download asks for one and paste it in the app.
+3. Press **Download**.
+
+Without it everything still works: every second of speech is separated instead of only the overlapping parts, which is slower. If the download keeps failing, **Do it in Terminal instead** shows the two steps the app would run — `hf auth login`, then the bundled `engine/prefetch.py` — with copy buttons, and you can skip the step entirely.
+
 ## Development and Packaging
 
-To run from source or build your own `.dmg` / `.exe` package you need Go 1.26+, Node 20.19+ (or 22.12+), and the [Wails 3 CLI](https://v3.wails.io):
+Working from a checkout uses the project folder as before, so `VOICECAST_HOME` and a `.venv` still work there. To run from source or build your own `.dmg` / `.exe` package you need Go 1.26+, Node 20.19+ (or 22.12+), and the [Wails 3 CLI](https://v3.wails.io):
 
 ```sh
 go install github.com/wailsapp/wails/v3/cmd/wails3@latest
@@ -98,22 +73,25 @@ wails3 task darwin:package:dmg   # build bin/voicecast.dmg for macOS
 wails3 task windows:build        # build bin/voicecast.exe for Windows
 ```
 
+The Python side can be installed in the checkout exactly as before:
+
+```sh
+brew install ffmpeg uv
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r engine/requirements.txt
+uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
+```
+
 ## Models
 
-Models are downloaded automatically on the first analysis; there is nothing to install by hand:
+Models are downloaded automatically, either during the installation or on the first analysis; there is nothing to install by hand:
 
 - **Demucs** (`htdemucs`, ~84 MB) separates the background.
 - **faster-whisper** (`large-v3-turbo`, ~1.6 GB) turns speech into text.
 - **WeSpeaker ResNet34** (~27 MB) builds voice prints and voice similarity.
 - **MossFormer2** (~640 MB) splits people who speak at the same time.
 
-One default is different: the overlap detector `pyannote/speaker-diarization-community-1` (~34 MB) is a **gated** Hugging Face model. Analysis also works without it, but then every second of speech is separated instead of only the overlapping parts — much slower, and the ~640 MB MossFormer2 model is downloaded even when nobody speaks at the same time.
-
-To use the overlap detector, accept the model's terms on [huggingface.co/pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1), then log in with the CLI inside the project folder:
-
-```sh
-.venv/bin/hf auth login            # Windows: .venv\Scripts\hf auth login
-```
+One default is different: the overlap detector `pyannote/speaker-diarization-community-1` (~34 MB) is a **gated** Hugging Face model. Analysis also works without it, but then every second of speech is separated instead of only the overlapping parts — much slower, and the ~640 MB MossFormer2 model is downloaded even when nobody speaks at the same time. See [Optional: the overlap detector](#optional-the-overlap-detector) for the in-app sign-in.
 
 If you want, you can choose different Hugging Face models or external models in a local folder from the **Settings** screen.
 

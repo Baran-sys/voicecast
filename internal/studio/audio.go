@@ -16,13 +16,24 @@ import (
 
 const mixRate = 48000
 
+// managedBin is the app's own tools folder (ffmpeg installed with the engine).
+// It is empty when the app runs from a project checkout.
+var managedBin string
+
 // findTool looks on PATH first; apps started from Finder get a bare PATH, so
 // the usual install folders are tried as well.
 func findTool(name string) string {
+	if managedBin != "" {
+		path := filepath.Join(managedBin, exeName(name))
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path
+		}
+	}
 	if path, err := exec.LookPath(name); err == nil {
 		return path
 	}
-	for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"} {
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
+	for _, dir := range dirs {
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); err == nil {
 			return path
@@ -34,7 +45,7 @@ func findTool(name string) string {
 func ffmpeg(args ...string) error {
 	tool := findTool("ffmpeg")
 	if tool == "" {
-		return errors.New(msg("ffmpeg not found (brew install ffmpeg)", "ffmpeg bulunamadı (brew install ffmpeg)"))
+		return errors.New(msg("ffmpeg not found; run the installation from Settings", "ffmpeg bulunamadı; Ayarlar'dan kurulumu çalıştırın"))
 	}
 	cmd := exec.Command(tool, append([]string{"-hide_banner", "-loglevel", "error", "-y"}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -53,7 +64,7 @@ func probe(path string) (mediaInfo, error) {
 	var info mediaInfo
 	tool := findTool("ffprobe")
 	if tool == "" {
-		return info, errors.New(msg("ffprobe not found (brew install ffmpeg)", "ffprobe bulunamadı (brew install ffmpeg)"))
+		return info, errors.New(msg("ffprobe not found; run the installation from Settings", "ffprobe bulunamadı; Ayarlar'dan kurulumu çalıştırın"))
 	}
 	out, err := exec.Command(tool, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path).Output()
 	if err != nil {

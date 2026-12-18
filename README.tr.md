@@ -22,62 +22,14 @@ Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3]
 
 ## İndirme ve Kurulum
 
-İndirilen pakette **yalnızca uygulama** vardır. Ses motoru bu depodaki Python kodudur; bu yüzden uygulama ile proje klasörü birlikte gerekir.
+İndirilen pakette ses motorunun tamamı vardır. İlk açılışta uygulama kendi Python ortamını, ses kütüphanelerini ve `ffmpeg`'i kurar, modelleri indirir — hepsi kendi klasörünün içinde. Terminal, Homebrew ya da proje klasörü gerekmez.
 
 ### 1. Uygulamayı İndir
 
 - **macOS:** [voicecast.dmg indir](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.dmg) — açıp `voicecast.app` uygulamasını **Uygulamalar (`Applications`)** klasörüne sürükleyin.
 - **Windows:** [voicecast.exe indir](https://github.com/Rhaluk/voicecast/releases/latest/download/voicecast.exe) — indirip doğrudan çalıştırın.
 
-### 2. Proje Klasörünü Edinin (Python Motoru)
-
-```sh
-git clone https://github.com/Rhaluk/voicecast.git
-cd voicecast
-```
-
-İndirdiğiniz uygulamayı bu klasöre de koyabilirsiniz; o zaman uygulama motoru kendisi bulur. Uygulamayı `Applications` (veya başka bir yerde) tutuyorsanız `VOICECAST_HOME` değişkenini bu klasöre yönlendirin — 4. adıma bakın.
-
-### 3. Ses Motoru (Python) Kurulumu
-
-Uygulama ses işleme için yerel Python ortamı ve `ffmpeg` kullanır. Kopyaladığınız proje klasöründe aşağıdaki komutları bir kez çalıştırın:
-
-**macOS:**
-```sh
-brew install ffmpeg uv
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r engine/requirements.txt
-uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
-```
-
-**Windows (PowerShell):**
-```powershell
-winget install Gyan.FFmpeg astral-sh.uv
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r engine\requirements.txt
-uv pip install --python .venv\Scripts\python.exe --no-deps clearvoice==0.1.2 speechbrain>=1.1
-```
-
-Yaklaşık 4 GB boş disk alanı ayırın: Python ortamı ve önbellekleri yaklaşık 1,5–3 GB tutar; ilk analizde kullanılan modeller isteğe bağlı olarak (yaklaşık 2,5 GB'a kadar) indirilir.
-
-### 4. Uygulamayı Proje Klasörüne Yönlendirin
-
-Uygulama `engine/worker.py` dosyasını çalışma klasöründe, uygulamanın yanında ve `VOICECAST_HOME` ile belirtilen klasörde arar. Terminaldeki `export` komutu Finder'dan veya Başlat menüsünden açılan uygulama tarafından **görülmez**; şunlardan birini kullanın:
-
-- **Önerilen:** `voicecast.app` (veya `voicecast.exe`) dosyasını kopyaladığınız proje klasörünün içinde tutun.
-- **macOS, uygulama `/Applications` içindeyse:** değişkeni GUI uygulamaları için ayarlayıp uygulamayı yeniden açın:
-  ```sh
-  launchctl setenv VOICECAST_HOME "$HOME/voicecast"
-  ```
-- **Windows, uygulama başka bir yerdeyse:**
-  ```powershell
-  setx VOICECAST_HOME "C:\path\to\voicecast"
-  ```
-  ardından oturumu kapatıp açın (veya Explorer'ı yeniden başlatın) ve uygulamayı çalıştırın.
-
-Motor klasörü veya `.venv` bulunamazsa uygulama açılış ekranında bir mesaj gösterir.
-
-### 5. İlk Açılış
+### 2. İlk Açılış
 
 Mevcut sürüm henüz imzalanmamış ve noterlenmemiştir:
 
@@ -87,9 +39,32 @@ Mevcut sürüm henüz imzalanmamış ve noterlenmemiştir:
   ```
 - **Windows:** SmartScreen uyarabilir. **Daha fazla bilgi → Yine de çalıştır** seçin.
 
+Ardından açılan ekranda **Kur**'a basın. Uygulama sırasıyla:
+
+1. Python'u ve ses kütüphanelerini indirir (yaklaşık 1 GB),
+2. `ffmpeg`'i kurar (yaklaşık 120 MB),
+3. modelleri indirir (yaklaşık 2,4 GB; bu adımı işaretlemeyip ilk analize bırakabilirsiniz).
+
+Bu tek seferlik adım için yaklaşık 4 GB boş disk alanı ayırın ve bağlantıyı açık tutun. Python ve `ffmpeg` uygulamanın kendi klasöründe tutulur:
+
+- **macOS:** `~/Library/Application Support/voicecast/engine`
+- **Windows:** `%APPDATA%\voicecast\engine`
+
+Modeller standart Hugging Face ve Torch önbelleklerine gider (`~/.cache/huggingface`, `~/.cache/torch`); böylece daha önce — örneğin aşağıdaki elle kurulumla — indirdikleriniz yeniden kullanılır. **Ayarlar → Ses motoru → Yeniden kur / onar** kurulumu yineler ve yalnızca eksikleri indirir; kayıt aynı klasörde `install.log` olarak tutulur. Motor klasörünü silerseniz motor kaldırılır, uygulama bir sonraki açılışta yeniden kurmayı önerir.
+
+### İsteğe bağlı: çakışma dedektörü
+
+Çakışma dedektörü, lisansı kullanıcı başına kabul edildiği için Hugging Face hesabı gerektiren tek modeldir. Uygulama kurulumdan sonra bir kez sorar ve **Ayarlar → Ses motoru** altında yeniden sunar:
+
+1. [Model sayfasını](https://huggingface.co/pyannote/speaker-diarization-community-1) açıp koşulları kabul edin.
+2. İndirme token isterse bir [okuma tokeni](https://huggingface.co/settings/tokens) oluşturup uygulamaya yapıştırın.
+3. **İndir**'e basın.
+
+Onsuz da her şey çalışır: yalnızca çakışan yerler değil, konuşmanın her saniyesi ayrılır ve bu daha yavaştır. İndirme sürekli başarısız olursa **Bunun yerine Terminal'de yap** seçeneği, uygulamanın çalıştıracağı iki adımı — `hf auth login` ve uygulamayla gelen `engine/prefetch.py` — kopyalama düğmeleriyle gösterir; adımı tümüyle atlayabilirsiniz.
+
 ## Geliştirme ve Paketleme
 
-Kaynak koddan çalıştırmak veya kendi `.dmg` / `.exe` paketinizi üretmek için Go 1.26+, Node 20.19+ (veya 22.12+) ve [Wails 3 CLI](https://v3.wails.io) gerekir:
+Proje klasöründen çalışırken her şey eskisi gibidir; `VOICECAST_HOME` ve bir `.venv` orada da kullanılabilir. Kaynak koddan çalıştırmak veya kendi `.dmg` / `.exe` paketinizi üretmek için Go 1.26+, Node 20.19+ (veya 22.12+) ve [Wails 3 CLI](https://v3.wails.io) gerekir:
 
 ```sh
 go install github.com/wailsapp/wails/v3/cmd/wails3@latest
@@ -98,22 +73,25 @@ wails3 task darwin:package:dmg   # macOS için bin/voicecast.dmg üret
 wails3 task windows:build        # Windows için bin/voicecast.exe üret
 ```
 
+Python tarafını proje klasöründe eskisi gibi kurabilirsiniz:
+
+```sh
+brew install ffmpeg uv
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r engine/requirements.txt
+uv pip install --python .venv/bin/python --no-deps clearvoice==0.1.2 speechbrain>=1.1
+```
+
 ## Modeller
 
-Modeller ilk analizde otomatik indirilir; elle kurulacak bir şey yoktur:
+Modeller otomatik indirilir — kurulum sırasında ya da ilk analizde; elle kurulacak bir şey yoktur:
 
 - **Demucs** (`htdemucs`, ~84 MB) arka planı ayrıştırır.
 - **faster-whisper** (`large-v3-turbo`, ~1,6 GB) konuşmaları metne döker.
 - **WeSpeaker ResNet34** (~27 MB) ses izlerini ve ses benzerliğini oluşturur.
 - **MossFormer2** (~640 MB) aynı anda konuşanları ayırır.
 
-Bir varsayılan farklıdır: çakışma dedektörü `pyannote/speaker-diarization-community-1` (~34 MB) Hugging Face'te **onay gerektiren (gated)** bir modeldir. Onsuz da analiz çalışır; ancak o zaman yalnızca çakışan yerler değil, konuşmanın her saniyesi ayrılır — çok daha yavaştır ve kimse aynı anda konuşmasa bile ~640 MB'lık MossFormer2 indirilir.
-
-Çakışma dedektörünü kullanmak için [huggingface.co/pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) sayfasında modelin koşullarını kabul edin, ardından proje klasöründeki CLI ile giriş yapın:
-
-```sh
-.venv/bin/hf auth login            # Windows: .venv\Scripts\hf auth login
-```
+Bir varsayılan farklıdır: çakışma dedektörü `pyannote/speaker-diarization-community-1` (~34 MB) Hugging Face'te **onay gerektiren (gated)** bir modeldir. Onsuz da analiz çalışır; ancak o zaman yalnızca çakışan yerler değil, konuşmanın her saniyesi ayrılır — çok daha yavaştır ve kimse aynı anda konuşmasa bile ~640 MB'lık MossFormer2 indirilir. Uygulama içinden giriş için yukarıdaki **İsteğe bağlı: çakışma dedektörü** bölümüne bakın.
 
 İsterseniz **Ayarlar** ekranından farklı Hugging Face modellerini veya yerel klasördeki harici modelleri seçebilirsiniz.
 

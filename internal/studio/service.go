@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,8 +23,9 @@ type Progress struct {
 
 // Status tells the window whether the tools it depends on are installed.
 type Status struct {
-	MediaBase string   `json:"mediaBase"`
-	Problems  []string `json:"problems"`
+	MediaBase string      `json:"mediaBase"`
+	Problems  []string    `json:"problems"`
+	Setup     SetupStatus `json:"setup"`
 }
 
 // Service is bound to the frontend; each exported method can be called from it.
@@ -31,12 +33,17 @@ type Service struct {
 	store      store
 	engine     engine
 	updater    *updater
+	boot       *bootstrapper
 	settings   string // path of settings.json
 	home       string // folder that holds engine/, models/ and .venv/
+	legacyHome string // project folder with the engine, when working from a checkout
+	dataDir    string // folder with settings.json, projects/ and the managed runtime
+	managed    bool   // the runtime lives in dataDir instead of a project folder
 	mediaBase  string
 	closeHTTP  func()
 	emit       func(Progress)
 	emitUpdate func(UpdateStatus)
+	emitSetup  func(SetupStatus)
 }
 
 // findHome locates the folder with the Python engine.
@@ -74,25 +81,29 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 	}
 	s.emit = func(p Progress) { application.Get().Event.Emit("progress", p) }
 	s.emitUpdate = func(u UpdateStatus) { application.Get().Event.Emit("update", u) }
+	s.emitSetup = func(st SetupStatus) { application.Get().Event.Emit("setup", st) }
 	return s.init(filepath.Join(config, "voicecast"), findHome())
 }
 
 func (s *Service) init(dataDir, home string) error {
-	s.home = home
+	s.dataDir = dataDir
+	s.legacyHome = home
 	s.store.root = filepath.Join(dataDir, "projects")
 	s.settings = filepath.Join(dataDir, "settings.json")
 	if err := os.MkdirAll(s.store.root, 0o755); err != nil {
 		return err
 	}
-	python := filepath.Join(home, ".venv", "bin", "python")
-	if _, err := os.Stat(python); err != nil {
-		python = filepath.Join(home, ".venv", "Scripts", "python.exe")
+	s.boot = newBootstrapper(filepath.Join(dataDir, "engine"), dataDir, nil)
+	s.useRuntime()
+	// The bootstrapper reports every change to the window, and the engine has
+	// to pick up the new environment as soon as the installation finishes.
+	s.boot.emit = func(st SetupStatus) {
+		s.refreshRuntime(st)
+		if s.emitSetup != nil {
+			s.emitSetup(s.setupStatus())
+		}
 	}
-	s.engine = engine{
-		python: python,
-		script: filepath.Join(home, "engine", "worker.py"),
-		logTo:  filepath.Join(dataDir, "engine.log"),
-	}
+	s.boot.refresh()
 	s.updater = newUpdater(
 		filepath.Join(dataDir, "updates"),
 		func(st UpdateStatus) {
@@ -111,9 +122,78 @@ func (s *Service) init(dataDir, home string) error {
 	return err
 }
 
+// useRuntime points the engine at the folder that holds Python today: the
+// checkout when the app runs next to one, else the managed runtime.
+func (s *Service) useRuntime() {
+	legacyPython := ""
+	if s.legacyHome != "" {
+		legacyPython = venvPythonPath(s.legacyHome)
+	}
+	if legacyPython != "" && pathExists(legacyPython) {
+		s.home, s.managed = s.legacyHome, false
+	} else {
+		s.home, s.managed = s.boot.rootDir(), true
+	}
+	python := venvPythonPath(s.home)
+	if s.managed {
+		python = s.boot.venvPython()
+	}
+	s.engine = engine{
+		python: python,
+		script: filepath.Join(s.home, "engine", "worker.py"),
+		logTo:  filepath.Join(s.dataDir, "engine.log"),
+		env:    s.engineEnv(),
+	}
+	if s.managed {
+		managedBin = s.boot.binDir()
+	} else {
+		managedBin = ""
+	}
+}
+
+// venvPythonPath is the interpreter inside a folder's .venv, if it exists.
+func venvPythonPath(home string) string {
+	python := filepath.Join(home, ".venv", "bin", "python")
+	if !pathExists(python) {
+		python = filepath.Join(home, ".venv", "Scripts", "python.exe")
+	}
+	return python
+}
+
+// refreshRuntime restarts the engine with the settings a finished install
+// brought (ffmpeg path, Hugging Face token).
+func (s *Service) refreshRuntime(st SetupStatus) {
+	if !s.managed || st.State != setupReady {
+		return
+	}
+	env := s.engineEnv()
+	if slices.Equal(env, s.engine.env) {
+		return
+	}
+	s.engine.stop()
+	s.engine.env = env
+}
+
+// engineEnv is what the audio engine process sees.
+func (s *Service) engineEnv() []string {
+	if !s.managed {
+		return nil
+	}
+	env := []string{
+		"PATH=" + s.boot.binDir() + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}
+	if token := s.hfToken(); token != "" {
+		env = append(env, "HF_TOKEN="+token)
+	}
+	return env
+}
+
 // ServiceShutdown stops the engine and the media server, and applies any
 // staged update so the next launch opens the new version.
 func (s *Service) ServiceShutdown() error {
+	if s.boot != nil {
+		s.boot.Cancel()
+	}
 	s.engine.stop()
 	if s.closeHTTP != nil {
 		s.closeHTTP()
@@ -132,16 +212,153 @@ func (s *Service) report(stage string, pct float64) {
 
 // Status reports missing dependencies.
 func (s *Service) Status() Status {
-	status := Status{MediaBase: s.mediaBase, Problems: []string{}}
+	status := Status{MediaBase: s.mediaBase, Problems: []string{}, Setup: s.setupStatus()}
+	if status.Setup.State != setupReady && s.managed {
+		// The start screen installs everything; a list of missing pieces here
+		// would only repeat the same thing.
+		return status
+	}
 	if findTool("ffmpeg") == "" || findTool("ffprobe") == "" {
-		status.Problems = append(status.Problems, msg("ffmpeg not found. In a terminal: brew install ffmpeg", "ffmpeg bulunamadı. Terminalde: brew install ffmpeg"))
+		status.Problems = append(status.Problems, msg("ffmpeg not found. Run the installation again from Settings.", "ffmpeg bulunamadı. Ayarlar'dan kurulumu yeniden çalıştırın."))
 	}
 	if s.home == "" {
 		status.Problems = append(status.Problems, msg("Audio engine folder not found. Set the VOICECAST_HOME variable to the project folder.", "Ses motoru klasörü bulunamadı. VOICECAST_HOME değişkenini proje klasörüne ayarlayın."))
 	} else if _, err := os.Stat(s.engine.python); err != nil {
-		status.Problems = append(status.Problems, msg("Python environment (.venv) missing. Run the setup steps in the README.", "Python ortamı (.venv) yok. README'deki kurulum adımlarını çalıştırın."))
+		status.Problems = append(status.Problems, msg("Python environment missing. Run the installation again from Settings.", "Python ortamı yok. Ayarlar'dan kurulumu yeniden çalıştırın."))
 	}
 	return status
+}
+
+// setupStatus is the installation state shown on the start screen.
+func (s *Service) setupStatus() SetupStatus {
+	if s.boot == nil {
+		return SetupStatus{State: setupReady, Managed: false, Home: s.home, Pct: 1}
+	}
+	st := s.boot.snapshot()
+	st.LogPath = s.boot.logPath()
+	st.Home = s.home
+	st.Managed = s.managed
+	st.OverlapAsked = pathExists(filepath.Join(s.dataDir, "overlap-asked"))
+	st.LoginCommand, st.DownloadCommand = s.overlapCommands()
+	if s.legacyHome != "" && !s.managed {
+		// Working from a checkout: the README steps already installed it.
+		st.Managed = false
+		st.Home = s.legacyHome
+		if pathExists(s.engine.python) {
+			st.State, st.Step, st.Label, st.Pct, st.Error = setupReady, "", "", 1, ""
+		}
+	}
+	return st
+}
+
+// overlapCommands are the two terminal steps that do what the in-app download
+// does: sign in to Hugging Face, then fetch the gated model. They are shown
+// only when the in-app download fails, so a user who cannot use the app's
+// token box still has a way through.
+func (s *Service) overlapCommands() (login, download string) {
+	if s.engine.python == "" || s.home == "" {
+		return "", ""
+	}
+	hf := filepath.Join(filepath.Dir(s.engine.python), "hf")
+	if runtime.GOOS == "windows" {
+		hf = filepath.Join(filepath.Dir(s.engine.python), "hf.exe")
+	}
+	login = fmt.Sprintf("%q auth login", hf)
+	download = fmt.Sprintf(`%q %q '["overlap"]'`,
+		s.engine.python, filepath.Join(s.home, "engine", "prefetch.py"))
+	return login, download
+}
+
+// SetupStatus reports the state of the first-run installation.
+func (s *Service) SetupStatus() SetupStatus { return s.setupStatus() }
+
+// RunSetup installs or repairs the audio engine in the background. When
+// withModels is true the models are downloaded right away instead of during
+// the first analysis.
+func (s *Service) RunSetup(withModels bool) error {
+	if s.boot == nil {
+		return errors.New(msg("the installer is not ready", "kurulum hazır değil"))
+	}
+	return s.boot.Run(withModels)
+}
+
+// CancelSetup stops a running installation. Finished steps are kept.
+func (s *Service) CancelSetup() {
+	if s.boot != nil {
+		s.boot.Cancel()
+	}
+}
+
+// SetupLog returns the end of the installation log, for the error screen.
+func (s *Service) SetupLog() string {
+	if s.boot == nil {
+		return ""
+	}
+	data, err := os.ReadFile(s.boot.logPath())
+	if err != nil {
+		return ""
+	}
+	const tail = 8000
+	if len(data) > tail {
+		data = data[len(data)-tail:]
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// hfToken is the Hugging Face token used for gated models: one the user saved
+// in the app, the environment, or a login from the terminal.
+func (s *Service) hfToken() string {
+	if data, err := os.ReadFile(filepath.Join(s.dataDir, "hf-token")); err == nil {
+		if value := strings.TrimSpace(string(data)); value != "" {
+			return value
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("HF_TOKEN")); value != "" {
+		return value
+	}
+	var dirs []string
+	if home := os.Getenv("HF_HOME"); home != "" {
+		dirs = append(dirs, home)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".cache", "huggingface"))
+	}
+	for _, dir := range dirs {
+		if data, err := os.ReadFile(filepath.Join(dir, "token")); err == nil {
+			if value := strings.TrimSpace(string(data)); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// InstallOverlapModel downloads the gated pyannote model. The user has to
+// accept its terms on the model page first; their token makes it possible.
+// The download runs in the background and reports through SetupStatus.
+func (s *Service) InstallOverlapModel(token string) error {
+	if s.boot == nil {
+		return errors.New(msg("the installer is not ready", "kurulum hazır değil"))
+	}
+	token = strings.TrimSpace(token)
+	if token != "" {
+		if err := os.WriteFile(filepath.Join(s.dataDir, "hf-token"), []byte(token), 0o600); err != nil {
+			return err
+		}
+	}
+	use := token
+	if use == "" {
+		use = s.hfToken()
+	}
+	return s.boot.InstallOverlap(use)
+}
+
+// DismissOverlapPrompt remembers that the user chose not to set up the
+// optional overlap detector now.
+func (s *Service) DismissOverlapPrompt() {
+	if err := os.MkdirAll(s.dataDir, 0o755); err == nil {
+		os.WriteFile(filepath.Join(s.dataDir, "overlap-asked"), []byte("1"), 0o644)
+	}
 }
 
 // Settings returns the chosen models and their parameters.
@@ -203,7 +420,15 @@ func (s *Service) SetUILanguage(language string) { setUILanguage(language) }
 
 // LocalModels lists the models found on this computer.
 func (s *Service) LocalModels() []LocalModel {
-	return localModels(s.home, huggingFaceCache(), s.Settings().ModelFolders)
+	return localModels(s.home, s.modelCache(), s.Settings().ModelFolders)
+}
+
+// modelCache is the folder the libraries download models into.
+func (s *Service) modelCache() string {
+	if s.managed && s.boot != nil {
+		return s.boot.hfHub()
+	}
+	return huggingFaceCache()
 }
 
 // AddModelFolder asks for a folder with a downloaded model and remembers it. It
@@ -336,7 +561,7 @@ func (s *Service) prepareOpenedProject(id string) (*Project, error) {
 
 	models := backfillModels(dir, p)
 	settings := s.Settings()
-	installed := localModels(s.home, huggingFaceCache(), settings.ModelFolders)
+	installed := localModels(s.home, s.modelCache(), settings.ModelFolders)
 
 	checks := []struct {
 		label string
@@ -915,7 +1140,7 @@ func (s *Service) rebuildCharacters(id string) (*Project, error) {
 		return nil, err
 	}
 	settings := s.Settings()
-	installed := localModels(s.home, huggingFaceCache(), settings.ModelFolders)
+	installed := localModels(s.home, s.modelCache(), settings.ModelFolders)
 	separator := settings.SeparatorModel
 	if p.Models.Separator != "" && isModelInstalled(p.Models.Separator, kindSeparator, installed) {
 		separator = p.Models.Separator

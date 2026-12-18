@@ -8,7 +8,7 @@ Issues and pull requests in **English or Turkish** are welcome.
 
 - Use the latest [release](https://github.com/Rhaluk/voicecast/releases/latest) or the latest `main`.
 - Search the existing open and closed issues first; add a comment instead of opening a duplicate.
-- Check the setup steps in the [README](README.md) (Python engine folder, `.venv`, `ffmpeg`). Most "engine not found" or "Python environment missing" messages come from a setup step, not from a bug.
+- Run **Settings → Audio engine → Reinstall / repair** and attach `install.log` if the engine would not install. When you run from a checkout, check the setup steps in the [README](README.md) (engine folder, `.venv`, `ffmpeg`).
 - Keep it to **one problem per issue**. Do not bundle several bugs into one report.
 - Do not attach films or other copyrighted media you do not own. A short synthetic clip or the smallest excerpt that shows the problem is enough.
 - Remove personal data from logs, screenshots and file names.
@@ -22,7 +22,7 @@ Use a specific title, for example:
 Please include:
 
 1. **Version and system:** VoiceCast version (release or commit), operating system and version, CPU/GPU if it matters (Apple silicon, NVIDIA, ...).
-2. **Installation:** where the app and the project folder are, whether `VOICECAST_HOME` is set, and whether `.venv` and `ffmpeg` are installed as described in the README.
+2. **Installation:** whether the app installed its engine (Settings → Audio engine shows the state and the folder), and whether you run from a checkout with `VOICECAST_HOME` and `.venv` instead.
 3. **Steps to reproduce:** numbered steps, what you expected, and what happened instead.
 4. **The exact message:** the toast/error text or a screenshot of the window.
 5. **The engine log:** this is usually the most valuable part:

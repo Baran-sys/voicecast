@@ -17,6 +17,7 @@ type engine struct {
 	python string
 	script string
 	logTo  string
+	env    []string // extra process environment (HF_HOME, ffmpeg path, token)
 
 	call sync.Mutex // one request in flight
 
@@ -36,7 +37,7 @@ func (e *engine) start() (io.Writer, *bufio.Reader, error) {
 		return e.stdin, e.stdout, nil
 	}
 	if _, err := os.Stat(e.python); err != nil {
-		return nil, nil, fmt.Errorf(msg("Python environment not found (%s). Run the setup steps in the README", "Python ortamı bulunamadı (%s). README'deki kurulum adımlarını çalıştırın"), e.python)
+		return nil, nil, fmt.Errorf(msg("Python environment not found (%s). Run the installation from Settings", "Python ortamı bulunamadı (%s). Ayarlar'dan kurulumu çalıştırın"), e.python)
 	}
 
 	logFile, err := os.Create(e.logTo)
@@ -45,6 +46,9 @@ func (e *engine) start() (io.Writer, *bufio.Reader, error) {
 	}
 	cmd := exec.Command(e.python, "-u", e.script)
 	cmd.Dir = filepath.Dir(filepath.Dir(e.script))
+	if len(e.env) > 0 {
+		cmd.Env = append(os.Environ(), e.env...)
+	}
 	cmd.Stderr = logFile
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

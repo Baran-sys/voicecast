@@ -17,6 +17,7 @@ var assets embed.FS
 func init() {
 	application.RegisterEvent[studio.Progress]("progress")
 	application.RegisterEvent[studio.UpdateStatus]("update")
+	application.RegisterEvent[studio.SetupStatus]("setup")
 	application.RegisterEvent[string]("file-dropped")
 }
 

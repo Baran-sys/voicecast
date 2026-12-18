@@ -115,6 +115,38 @@
     close();
     onreanalyze();
   }
+
+  /** Reinstalls the audio engine; what is already installed is skipped. */
+  async function repair() {
+    close();
+    try {
+      await Service.RunSetup(false);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  const engineState = $derived.by(() => {
+    const setup = app.setup;
+    if (!setup) return t("Unknown", "Bilinmiyor");
+    if (setup.state === "running") return t("Installing…", "Kuruluyor…");
+    if (setup.state === "error") return t("Installation stopped", "Kurulum durdu");
+    if (setup.state === "ready") return t("Installed", "Kurulu");
+    return t("Not installed", "Kurulu değil");
+  });
+
+  const overlapState = $derived.by(() => {
+    switch (app.setup?.overlap) {
+      case "ready":
+        return t("Installed", "Kurulu");
+      case "running":
+        return t("Downloading…", "İndiriliyor…");
+      case "error":
+        return t("Download failed", "İndirme başarısız");
+      default:
+        return t("Not installed", "Kurulu değil");
+    }
+  });
 </script>
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && close()} />
@@ -243,6 +275,36 @@
             <button onclick={checkUpdatesNow} disabled={checkingUpdate}>
               <Icon name={checkingUpdate ? "circle-notch" : "arrow-counter-clockwise"} spin={checkingUpdate} />
               {checkingUpdate ? t("Checking…", "Denetleniyor…") : t("Check for updates now", "Güncellemeleri şimdi denetle")}
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <div class="row">
+            <h2 class="row grow"><Icon name="waveform" />{t("Audio engine", "Ses motoru")}</h2>
+            <span class="dim num">{engineState}</span>
+          </div>
+          <p class="dim">
+            {t(
+              "VoiceCast installs its own Python runtime and ffmpeg in the app's folder. Reinstalling keeps what is already there and only fetches what is missing.",
+              "VoiceCast kendi Python ortamını ve ffmpeg'i uygulamanın klasörüne kurar. Yeniden kurmak var olanı korur, yalnızca eksikleri indirir.",
+            )}
+          </p>
+          {#if app.setup?.home}
+            <p class="dim tiny ellipsis" title={app.setup.home}>{app.setup.home}</p>
+          {/if}
+          <div class="row">
+            <button onclick={repair}>
+              <Icon name="arrow-counter-clockwise" />{t("Reinstall / repair", "Yeniden kur / onar")}
+            </button>
+          </div>
+          <div class="row">
+            <span class="grow">
+              {t("Overlap detector (needs a Hugging Face account)", "Çakışma dedektörü (Hugging Face hesabı gerekir)")}
+              <span class="dim">— {overlapState}</span>
+            </span>
+            <button class="quiet" onclick={() => (app.overlapOpen = true)}>
+              {app.setup?.overlap === "ready" ? t("Details", "Ayrıntılar") : t("Set up", "Kur")}
             </button>
           </div>
         </section>
