@@ -28,13 +28,15 @@ type Status struct {
 
 // Service is bound to the frontend; each exported method can be called from it.
 type Service struct {
-	store     store
-	engine    engine
-	settings  string // path of settings.json
-	home      string // folder that holds engine/, models/ and .venv/
-	mediaBase string
-	closeHTTP func()
-	emit      func(Progress)
+	store      store
+	engine     engine
+	updater    *updater
+	settings   string // path of settings.json
+	home       string // folder that holds engine/, models/ and .venv/
+	mediaBase  string
+	closeHTTP  func()
+	emit       func(Progress)
+	emitUpdate func(UpdateStatus)
 }
 
 // findHome locates the folder with the Python engine.
@@ -71,6 +73,7 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 		return err
 	}
 	s.emit = func(p Progress) { application.Get().Event.Emit("progress", p) }
+	s.emitUpdate = func(u UpdateStatus) { application.Get().Event.Emit("update", u) }
 	return s.init(filepath.Join(config, "voicecast"), findHome())
 }
 
@@ -90,6 +93,18 @@ func (s *Service) init(dataDir, home string) error {
 		script: filepath.Join(home, "engine", "worker.py"),
 		logTo:  filepath.Join(dataDir, "engine.log"),
 	}
+	s.updater = newUpdater(
+		func(st UpdateStatus) {
+			if s.emitUpdate != nil {
+				s.emitUpdate(st)
+			}
+		},
+		func() {
+			if app := application.Get(); app != nil {
+				app.Quit()
+			}
+		},
+	)
 	var err error
 	s.mediaBase, s.closeHTTP, err = startMediaServer(s.store.root)
 	return err
@@ -134,6 +149,40 @@ func (s *Service) SaveSettings(settings Settings) (Settings, error) {
 
 // DefaultSettings returns the recommended values.
 func (s *Service) DefaultSettings() Settings { return defaultSettings() }
+
+// SetAutoUpdate records the user's automatic update choice ("auto", "notify", "off").
+func (s *Service) SetAutoUpdate(mode string) (Settings, error) {
+	cur := s.Settings()
+	cur.AutoUpdate = mode
+	return s.SaveSettings(cur)
+}
+
+// UpdateStatus returns the current state of the GitHub Releases updater.
+func (s *Service) UpdateStatus() UpdateStatus {
+	if s.updater == nil {
+		return UpdateStatus{State: "idle", Current: Version}
+	}
+	return s.updater.snapshot()
+}
+
+// CheckForUpdate queries GitHub Releases for a newer version. When autoDownload
+// is true and a newer release exists, downloading and installation start in the
+// background immediately.
+func (s *Service) CheckForUpdate(autoDownload bool) (UpdateStatus, error) {
+	if s.updater == nil {
+		return UpdateStatus{State: "idle", Current: Version}, nil
+	}
+	return s.updater.check(autoDownload)
+}
+
+// InstallUpdate downloads and installs the release previously found by
+// CheckForUpdate, then restarts the application into the updated version.
+func (s *Service) InstallUpdate() error {
+	if s.updater == nil {
+		return errors.New(msg("updater is not initialized", "güncelleyici hazır değil"))
+	}
+	return s.updater.startInstall()
+}
 
 // SetUILanguage chooses the language the backend writes its messages in.
 func (s *Service) SetUILanguage(language string) { setUILanguage(language) }

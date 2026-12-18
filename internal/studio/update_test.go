@@ -1,0 +1,195 @@
+package studio
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestIsNewerVersion(t *testing.T) {
+	cases := []struct {
+		candidate string
+		current   string
+		want      bool
+	}{
+		{"v0.2.0", "0.1.0", true},
+		{"0.1.1", "v0.1.0", true},
+		{"v1.0.0", "0.9.9", true},
+		{"v0.1.0", "0.1.0", false},
+		{"v0.0.9", "0.1.0", false},
+		{"v0.2.0-rc1", "0.2.0", false},
+		{"v0.2.0", "0.2.0-rc1", true},
+		{"invalid", "0.1.0", false},
+	}
+	for _, c := range cases {
+		if got := isNewerVersion(c.candidate, c.current); got != c.want {
+			t.Errorf("isNewerVersion(%q, %q) = %v, want %v", c.candidate, c.current, got, c.want)
+		}
+	}
+}
+
+func TestPickReleaseAsset(t *testing.T) {
+	assets := []ghAsset{
+		{Name: "MicrosoftEdgeWebview2Setup.exe", BrowserDownloadURL: "https://example.com/wv2.exe"},
+		{Name: "voicecast.exe", BrowserDownloadURL: "https://example.com/voicecast.exe"},
+		{Name: "voicecast.dmg", BrowserDownloadURL: "https://example.com/voicecast.dmg"},
+	}
+	if got := pickReleaseAsset(assets, "darwin"); got == nil || got.Name != "voicecast.dmg" {
+		t.Fatalf("darwin asset: %+v", got)
+	}
+	if got := pickReleaseAsset(assets, "windows"); got == nil || got.Name != "voicecast.exe" {
+		t.Fatalf("windows asset: %+v", got)
+	}
+	if got := pickReleaseAsset(assets[:1], "windows"); got != nil {
+		t.Fatalf("webview2 bootstrapper must not be picked as app binary: %+v", got)
+	}
+}
+
+func TestEnclosingAppBundle(t *testing.T) {
+	if got := enclosingAppBundle("/Applications/voicecast.app/Contents/MacOS/voicecast"); got != "/Applications/voicecast.app" {
+		t.Fatalf("got %q", got)
+	}
+	if got := enclosingAppBundle("/usr/local/bin/voicecast"); got != "" {
+		t.Fatalf("expected empty outside .app, got %q", got)
+	}
+}
+
+type handlerTransport struct{ h http.Handler }
+
+func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	t.h.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+func TestUpdaterAutoDownloadAndChecksum(t *testing.T) {
+	payload := bytes.Repeat([]byte("VOICECAST-UPDATE-CHUNK-"), 8000)
+	sum := sha256.Sum256(payload)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+
+	var tamper bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases/latest":
+			d := digest
+			if tamper {
+				d = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+			}
+			_ = json.NewEncoder(w).Encode(ghRelease{
+				TagName: "v0.2.0",
+				Body:    "Faster dubbing",
+				Assets: []ghAsset{{
+					Name:               "voicecast.dmg",
+					Size:               int64(len(payload)),
+					Digest:             d,
+					BrowserDownloadURL: "https://mock.local/download/voicecast.dmg",
+				}},
+			})
+		case "/download/voicecast.dmg":
+			w.Header().Set("Content-Length", "184000")
+			_, _ = w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	var mu sync.Mutex
+	var states []string
+	var appliedBytes []byte
+	done := make(chan struct{}, 1)
+
+	u := newUpdater(func(st UpdateStatus) {
+		mu.Lock()
+		states = append(states, st.State)
+		mu.Unlock()
+	}, nil)
+	u.client = &http.Client{Transport: handlerTransport{h: handler}}
+	u.apiURL = "https://mock.local/releases/latest"
+	u.goos = "darwin"
+	u.current = "0.1.0"
+	u.applyFn = func(path string) error {
+		data, err := os.ReadFile(path)
+		os.Remove(path)
+		if err != nil {
+			return err
+		}
+		appliedBytes = data
+		done <- struct{}{}
+		return nil
+	}
+
+	// 1) Notify-only check must report "available" without starting download.
+	st, err := u.check(false)
+	if err != nil || st.State != "available" || st.Latest != "0.2.0" {
+		t.Fatalf("notify check: st=%+v err=%v", st, err)
+	}
+	if len(appliedBytes) != 0 {
+		t.Fatal("notify-only check must not install automatically")
+	}
+
+	// 2) Auto-download check must stream, verify SHA-256, and invoke applyFn.
+	if _, err := u.check(true); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for background download and install")
+	}
+	if !bytes.Equal(appliedBytes, payload) {
+		t.Fatalf("downloaded payload mismatch: got %d bytes, want %d", len(appliedBytes), len(payload))
+	}
+	mu.Lock()
+	gotStates := strings.Join(states, ",")
+	mu.Unlock()
+	for _, want := range []string{"checking", "available", "downloading", "installing"} {
+		if !strings.Contains(gotStates, want) {
+			t.Fatalf("expected state %q in %q", want, gotStates)
+		}
+	}
+
+	// 3) Tampered SHA-256 digest must reject the file and never apply it.
+	tamper = true
+	appliedBytes = nil
+	if _, err := u.check(true); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := u.snapshot(); cur.State == "error" {
+			if !strings.Contains(cur.Message, "SHA-256") {
+				t.Fatalf("expected SHA-256 error, got: %q", cur.Message)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if u.snapshot().State != "error" || len(appliedBytes) != 0 {
+		t.Fatalf("tampered download was not rejected: state=%+v", u.snapshot())
+	}
+}
+
+func TestAutoUpdateFirstLaunchPreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if got := loadSettings(path); got.AutoUpdate != "" {
+		t.Fatalf("first launch must leave autoUpdate empty to prompt user, got %q", got.AutoUpdate)
+	}
+	for _, mode := range []string{"auto", "notify", "off"} {
+		saved, err := saveSettings(path, Settings{AutoUpdate: mode})
+		if err != nil || saved.AutoUpdate != mode {
+			t.Fatalf("save %s: got %q, err=%v", mode, saved.AutoUpdate, err)
+		}
+	}
+	if saved, err := saveSettings(path, Settings{AutoUpdate: "bogus"}); err != nil || saved.AutoUpdate != "" {
+		t.Fatalf("bogus autoUpdate must clean to empty: %q %v", saved.AutoUpdate, err)
+	}
+}

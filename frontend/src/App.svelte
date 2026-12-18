@@ -17,6 +17,17 @@
   let reanalyzing = $state(false);
   let repicking = $state(false); // "Aralığı değiştir" was pressed
   let range = $state<{ start: number; end: number } | null>(null); // the part the user confirmed
+  let updateDismissed = $state(false);
+
+  const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const showUpdateBar = $derived(
+    !!app.update &&
+      !updateDismissed &&
+      (app.update.state === "available" ||
+        app.update.state === "downloading" ||
+        app.update.state === "installing" ||
+        (app.update.state === "error" && !!app.update.latest)),
+  );
 
   const unanalyzed = $derived(!!app.project && !app.project.analyzed);
   // The picker comes before any analysis, and whenever the user asks for another part.
@@ -83,6 +94,27 @@
     range = null;
   }
 
+  async function chooseAutoUpdate(mode: "auto" | "notify" | "off") {
+    app.askAutoUpdate = false;
+    try {
+      await Service.SetAutoUpdate(mode);
+      if (mode === "auto" || mode === "notify") {
+        Service.CheckForUpdate(mode === "auto").catch(() => {});
+      }
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
+
+  async function installUpdate() {
+    updateDismissed = false;
+    try {
+      await Service.InstallUpdate();
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
+
   onMount(() => {
     // The backend writes its messages in the chosen language.
     syncLocale();
@@ -92,6 +124,24 @@
         app.problems = status?.problems ?? [];
       })
       .catch((error) => notify(errorText(error), true));
+
+    const offUpdate = Events.On("update", (event: any) => {
+      app.update = event.data;
+      if (event.data?.state === "downloading" || event.data?.state === "installing") {
+        updateDismissed = false;
+      }
+    });
+
+    Promise.all([Service.Settings(), Service.UpdateStatus()])
+      .then(([s, st]) => {
+        app.update = st;
+        if (!s.autoUpdate) {
+          app.askAutoUpdate = true;
+        } else if (s.autoUpdate === "auto" || s.autoUpdate === "notify") {
+          Service.CheckForUpdate(s.autoUpdate === "auto").catch(() => {});
+        }
+      })
+      .catch(() => {});
 
     const offProgress = Events.On("progress", (event: any) => {
       if (app.busy) {
@@ -104,6 +154,7 @@
       if (!app.project) openPath(event.data);
     });
     return () => {
+      offUpdate();
       offProgress();
       offDrop();
     };
@@ -148,6 +199,41 @@
     </button>
   </header>
 
+  {#if showUpdateBar && app.update}
+    <div class="update-bar" class:err={app.update.state === "error"} role="status" aria-live="polite">
+      {#if app.update.state === "downloading"}
+        <Icon name="circle-notch" size={15} spin />
+        <span>{t(`Downloading update (v${app.update.latest}) in the background…`, `Yeni sürüm (v${app.update.latest}) arka planda indiriliyor…`)}</span>
+        <div class="update-track">
+          <div class="update-fill" style:width="{Math.round(app.update.pct * 100)}%"></div>
+        </div>
+        <span class="dim num">
+          {#if app.update.total > 0}
+            {mb(app.update.downloaded)} / {mb(app.update.total)} ·
+          {/if}
+          %{Math.round(app.update.pct * 100)}
+        </span>
+      {:else if app.update.state === "installing"}
+        <Icon name="circle-notch" size={15} spin />
+        <span class="grow">{t(`Installing v${app.update.latest} and restarting…`, `Yeni sürüm (v${app.update.latest}) kuruluyor, uygulama yeniden başlatılıyor…`)}</span>
+        <div class="update-track"><div class="update-fill" style:width="100%"></div></div>
+      {:else if app.update.state === "available"}
+        <Icon name="arrow-counter-clockwise" size={15} />
+        <span class="grow">
+          {t("New version available:", "Yeni sürüm mevcut:")} <strong>v{app.update.latest}</strong>
+          <span class="dim">({t("current:", "mevcut:")} v{app.update.current})</span>
+        </span>
+        <button class="primary small-btn" onclick={installUpdate}>{t("Download & update", "İndir ve güncelle")}</button>
+        <button class="quiet icon" onclick={() => (updateDismissed = true)} aria-label={t("Dismiss", "Gizle")}><Icon name="x" /></button>
+      {:else if app.update.state === "error"}
+        <Icon name="warning-circle" size={15} />
+        <span class="grow ellipsis">{app.update.message || t("Update could not be completed.", "Güncelleme tamamlanamadı.")}</span>
+        <button class="small-btn" onclick={installUpdate}>{t("Retry", "Tekrar dene")}</button>
+        <button class="quiet icon" onclick={() => (updateDismissed = true)} aria-label={t("Close", "Kapat")}><Icon name="x" /></button>
+      {/if}
+    </div>
+  {/if}
+
   {#if !app.project}
     <Home onimport={openPath} />
   {:else if picking}
@@ -181,6 +267,28 @@
 
 {#if app.moving && character(app.moving)}
   <MoveLines from={character(app.moving)!} onclose={() => (app.moving = "")} />
+{/if}
+
+{#if app.askAutoUpdate && !app.settingsOpen}
+  <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Automatic updates", "Otomatik güncelleme")}>
+    <div class="prompt-card">
+      <div class="row">
+        <Icon name="arrow-counter-clockwise" size={20} />
+        <strong>{t("Enable automatic updates?", "Otomatik güncelleme ister misiniz?")}</strong>
+      </div>
+      <p class="dim">
+        {t(
+          "When a new VoiceCast release is published on GitHub Releases, it can download in the background, install the update and restart automatically. You can change this anytime in Settings.",
+          "GitHub Releases üzerinde yeni bir sürüm yayınlandığında arka planda indirip uygulamayı güncelleyerek yeniden başlatır. Bu tercihi istediğiniz zaman Ayarlar ekranından değiştirebilirsiniz.",
+        )}
+      </p>
+      <div class="prompt-actions">
+        <button class="primary" onclick={() => chooseAutoUpdate("auto")}>{t("Yes, update automatically", "Evet, otomatik güncelle")}</button>
+        <button onclick={() => chooseAutoUpdate("notify")}>{t("Only notify me", "Yalnızca bana sor")}</button>
+        <button class="quiet" onclick={() => chooseAutoUpdate("off")}>{t("No, turn off", "Hayır, kapat")}</button>
+      </div>
+    </div>
+  </div>
 {/if}
 
 {#if app.busy}
@@ -245,4 +353,42 @@
     user-select: text;
   }
   .toast.error { border-color: var(--rec); }
+  .update-bar {
+    flex: none;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 14px;
+    font-size: 13px;
+    background: var(--booth);
+    border-bottom: 1px solid var(--lamp);
+  }
+  .update-bar.err { border-bottom-color: var(--rec); }
+  .update-track {
+    flex: 1;
+    max-width: 260px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .update-fill {
+    height: 100%;
+    background: var(--lamp);
+    transition: width 0.15s linear;
+  }
+  .small-btn { height: 26px; padding: 0 10px; font-size: 12px; }
+  .prompt-card {
+    width: min(440px, 92vw);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--panel);
+  }
+  .prompt-card p { line-height: 1.45; }
+  .prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 </style>

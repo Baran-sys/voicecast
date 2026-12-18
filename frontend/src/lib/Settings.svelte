@@ -15,6 +15,7 @@
 
   let settings = $state<Settings | null>(null);
   let models = $state<LocalModel[]>([]);
+  let checkingUpdate = $state(false);
 
   const of = (kind: string) => models.filter((m) => m.kind === kind);
   const fail = (error: unknown) => notify(errorText(error), true);
@@ -33,7 +34,8 @@
 
   async function save(): Promise<boolean> {
     try {
-      await Service.SaveSettings($state.snapshot(settings!));
+      const saved = await Service.SaveSettings($state.snapshot(settings!));
+      if (saved.autoUpdate) app.askAutoUpdate = false;
       return true;
     } catch (error) {
       fail(error);
@@ -66,7 +68,29 @@
 
   async function reset() {
     const folders = settings!.modelFolders;
-    settings = { ...(await Service.DefaultSettings()), modelFolders: folders };
+    const autoUpdate = settings!.autoUpdate;
+    settings = { ...(await Service.DefaultSettings()), modelFolders: folders, autoUpdate };
+  }
+
+  async function checkUpdatesNow() {
+    if (checkingUpdate) return;
+    if (!(await save())) return;
+    checkingUpdate = true;
+    try {
+      const st = await Service.CheckForUpdate(settings!.autoUpdate === "auto");
+      app.update = st;
+      if (st.state === "upToDate") {
+        notify(t(`VoiceCast is up to date (v${st.current}).`, `Uygulama güncel (v${st.current}).`));
+      } else if (st.state === "available" || st.state === "downloading") {
+        notify(t(`New version found: v${st.latest}`, `Yeni sürüm bulundu: v${st.latest}`));
+      } else if (st.state === "error") {
+        notify(st.message || t("Could not check for updates.", "Güncelleme denetlenemedi."), true);
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      checkingUpdate = false;
+    }
   }
 
   async function findCharacters() {
@@ -179,6 +203,32 @@
               "Hugging Face ile indirdikleriniz kendiliğinden listelenir. Yalnız güvendiğiniz kaynaklardan model ekleyin.",
             )}
           </p>
+        </section>
+
+        <section>
+          <div class="row">
+            <h2 class="row grow"><Icon name="arrow-counter-clockwise" />{t("Updates", "Güncellemeler")}</h2>
+            {#if app.update?.current}
+              <span class="dim num">v{app.update.current}</span>
+            {/if}
+          </div>
+          <div class="fields">
+            <label for="s-autoupdate">{t("Automatic updates", "Otomatik güncelleme")}</label>
+            <select id="s-autoupdate" bind:value={settings.autoUpdate}>
+              {#if !settings.autoUpdate}
+                <option value="">{t("Ask on startup", "Açılışta sor")}</option>
+              {/if}
+              <option value="auto">{t("Download and restart automatically", "Otomatik indir ve yeniden başlat")}</option>
+              <option value="notify">{t("Ask me when a new release is out", "Yeni sürüm çıktığında bana sor")}</option>
+              <option value="off">{t("Off", "Kapalı")}</option>
+            </select>
+          </div>
+          <div class="row">
+            <button onclick={checkUpdatesNow} disabled={checkingUpdate}>
+              <Icon name={checkingUpdate ? "circle-notch" : "arrow-counter-clockwise"} spin={checkingUpdate} />
+              {checkingUpdate ? t("Checking…", "Denetleniyor…") : t("Check for updates now", "Güncellemeleri şimdi denetle")}
+            </button>
+          </div>
         </section>
 
         <details>

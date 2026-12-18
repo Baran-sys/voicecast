@@ -30,6 +30,10 @@ type Settings struct {
 
 	// Compute device: "auto", "cuda", "mps", or "cpu".
 	Device string `json:"device"`
+
+	// Automatic GitHub Releases update preference: "" (ask on first launch),
+	// "auto" (download in background & restart), "notify" (show bar only), "off".
+	AutoUpdate string `json:"autoUpdate"`
 }
 
 // defaultThreshold returns the recommended cosine clustering threshold for an embedding model.
@@ -95,6 +99,12 @@ func (s Settings) clean() Settings {
 	case "auto", "cuda", "mps", "cpu":
 	default:
 		s.Device = "auto"
+	}
+	s.AutoUpdate = strings.ToLower(strings.TrimSpace(s.AutoUpdate))
+	switch s.AutoUpdate {
+	case "", "auto", "notify", "off":
+	default:
+		s.AutoUpdate = ""
 	}
 	return s
 }

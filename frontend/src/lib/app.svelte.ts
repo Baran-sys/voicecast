@@ -1,8 +1,8 @@
-import { Service, type Character, type Line, type Match } from "../../bindings/voicecast/internal/studio";
+import { Service, type Character, type Line, type Match, type UpdateStatus } from "../../bindings/voicecast/internal/studio";
 import type * as bound from "../../bindings/voicecast/internal/studio";
 import { t } from "./i18n.svelte";
 
-export { Service };
+export { Service, type UpdateStatus };
 
 // Go always sends arrays (see store.save), but the generated types allow null.
 export type Take = Omit<bound.Take, "matches"> & { matches: Match[] };
@@ -21,6 +21,8 @@ export const app = $state({
   problems: [] as string[],
   busy: null as { label: string; pct: number; cancellable: boolean } | null,
   toast: null as { text: string; error: boolean } | null,
+  update: null as UpdateStatus | null,
+  askAutoUpdate: false,
 });
 
 let toastTimer: ReturnType<typeof setTimeout>;
